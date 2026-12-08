@@ -77,6 +77,10 @@ A new phone pairs only when the person at the Mac approves it, after comparing a
 From authentication on, every message and packet of a session is sealed with AES-GCM under a key
 derived from the pairing, and the phone's key never leaves the app's private storage. The details are in [`docs/security.md`](docs/security.md).
 
+There is no Oripane server or account, and neither app reports how it is used: the screen and
+the input go only between your Mac and your phone, over your LAN or your own tailnet, where
+Tailscale may relay the encrypted traffic when the two cannot reach each other directly.
+
 ## Limitations
 
 > [!IMPORTANT]
