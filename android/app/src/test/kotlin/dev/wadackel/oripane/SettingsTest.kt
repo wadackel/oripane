@@ -38,7 +38,7 @@ class SettingsTest {
                 """touch.map.trackpad={"tap":"click","longPress":"radialMenu","doubleTapHold":"none","threeFingerDrag":"dragStart","twoFingerTap":"rightClick","twoFingerSwipe":"scroll",$SHORTCUT_DEFAULTS} """ +
                 "radial.menu=missionControl+copy+spaceRight+paste+showDesktop+keyboard+spaceLeft+rightClick " +
                 "touch.cursorSpeed=5 scroll.touch.speed=5 scroll.touch.reverse=false scroll.wheel.speed=5 scroll.wheel.reverse=false " +
-                "scroll.strip=right scroll.strip.knob=0.64 scroll.strip.haptics=true scroll.band.size=medium scroll.inertia=true keyboard.incognito=false showStats=true",
+                "scroll.strip=right scroll.strip.knob=0.64 scroll.strip.haptics=true scroll.band.size=medium scroll.inertia=true keyboard.incognito=false layout.halfFolded=true showStats=true",
         )
     }
 
@@ -50,7 +50,7 @@ class SettingsTest {
             mapTrackpad = TouchMap.defaults(TouchMode.TRACKPAD).with(Gesture.THREE_FINGER_TAP, item(RadialItem.MUTE)).with(Gesture.FOUR_FINGER_SWIPE_UP, GestureAction.None)
                 .with(Gesture.TWO_FINGER_LONG_PRESS, GestureAction.Run(areaShot)).with(Gesture.DOUBLE_TAP_HOLD, GestureAction.Zoom),
             cursorSpeed = SpeedStep(7), touchScroll = ScrollSetting(SpeedStep(3), true), wheelScroll = ScrollSetting(SpeedStep(7), false), scrollStrip = ScrollStrip.LEFT, stripKnobAt = 0.3f, scrollBandSize = BandSize.SMALL, stripHaptics = false, scrollInertia = false,
-            incognitoKeyboard = true, showStats = false,
+            incognitoKeyboard = true, halfFoldedLayout = false, showStats = false,
         )
         prefs.settings = s
         assertThat(Prefs(RuntimeEnvironment.getApplication()).settings).isEqualTo(s)

@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -57,6 +58,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -74,6 +76,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -81,8 +85,16 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.window.layout.WindowInfoTracker
 import dev.wadackel.oripane.protocol.InputEvent
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.launch
 import java.net.Inet4Address
 
 /**
@@ -147,6 +159,20 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
     private val keyEvents by lazy { virtualKeyEvents() }
     private var zoomLoggedAt = 0L
 
+    /** The crease of a fold standing half open across the window, once it has held for [POSTURE_SETTLE_MS]. */
+    private var crease by mutableStateOf<Crease?>(null)
+    /** Whether the stream screen was last laid out half folded, to act once when that changes. */
+    private var halfFoldedShown = false
+    /** The trackpad below the crease, while the half-folded layout shows. */
+    private var trackpadInput: TouchInput? = null
+    /** Where the Mac's cursor was last sent, on the video, for the trackpad below the crease to start from. */
+    private var lastCursor: Pair<Float, Float>? = null
+    /** The stream screen's size in pixels, which the radial menu keeps inside wherever it was opened from. */
+    private var streamArea = IntSize.Zero
+
+    /** The crease the stream screen splits at, while the half-folded layout is on; null for the full screen. */
+    private val halfFolded get() = crease?.takeIf { settings.halfFoldedLayout }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
@@ -164,6 +190,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         watchNetwork()
+        watchPosture()
 
         // Test hooks, debug build only: `am start ... [--es set "<key>=<value>,…"] [--es host <ip or name>]
         // [--es mode extend|mirror|match] [--es stats true|false] [--es seed macs|nearby|unreachable|stale] [--ez saved true]
@@ -247,7 +274,9 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         val b = windowManager.currentWindowMetrics.bounds
         val dm = resources.displayMetrics
         val hz = display?.refreshRate?.toInt() ?: 60
-        return displayConfig(b.width(), b.height(), ((dm.xdpi + dm.ydpi) / 2).toInt(), hz, prefs.mode, prefs.settings)
+        // Half folded, the stream has only the part above the crease: Extend and Match take its shape.
+        val height = halfFolded?.top ?: b.height()
+        return displayConfig(b.width(), height, ((dm.xdpi + dm.ydpi) / 2).toInt(), hz, prefs.mode, prefs.settings)
     }
 
     /** [fromAdd]: started from Add a Mac, where a failure to reach the address goes back to. */
@@ -325,7 +354,8 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
     private fun liveSetting(s: Settings, change: String) {
         val incognitoFlips = s.incognitoKeyboard != settings.incognitoKeyboard
         changeSettings(s)
-        touchInput?.applySettings(s)
+        touchInput?.applySettings(videoTouchSettings())
+        trackpadInput?.applySettings(trackpadSettings())
         if (incognitoFlips) keyboardField?.let { applyInputType(it) }
         log("ui live_setting $change")
     }
@@ -403,6 +433,51 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         }
         connection.setNetwork(w)
     }
+
+    /**
+     * Follows the fold. Jetpack WindowManager rather than the hinge sensor: it is what tells the
+     * system, and Samsung's Flex mode panel, that the app lays itself out for the posture.
+     */
+    private fun watchPosture() {
+        lifecycleScope.launch {
+            repeatOnLifecycle(Lifecycle.State.STARTED) {
+                // The posture the app starts or comes back in is not a change of it, and is taken at once.
+                var first = true
+                WindowInfoTracker.getOrCreate(this@MainActivity).windowLayoutInfo(this@MainActivity)
+                    .map { halfFoldedCrease(it.displayFeatures, windowManager.currentWindowMetrics.bounds.height()) }
+                    .distinctUntilChanged()
+                    .collectLatest { c ->
+                        val wait = !first
+                        first = false
+                        if (c == crease) return@collectLatest
+                        // A newer posture cancels the wait, so only one that holds is acted on.
+                        if (wait) delay(POSTURE_SETTLE_MS)
+                        crease = c
+                        log(if (c == null) "fold crease=none" else "fold crease top=${c.top} bottom=${c.bottom}")
+                        layoutChanged()
+                    }
+            }
+        }
+    }
+
+    /**
+     * The half-folded layout came or went, by the fold or by its setting: the host is asked for the
+     * new shape, and the input over the video gives up or takes back its scroll bands.
+     */
+    private fun layoutChanged() {
+        val on = halfFolded != null
+        if (on == halfFoldedShown) return
+        halfFoldedShown = on
+        log("ui layout half_folded=$on")
+        touchInput?.applySettings(videoTouchSettings())
+        connection.refreshDisplay()
+    }
+
+    /** No scroll bands while half folded: they are for the thumb of a hand holding the phone, and it lies on a table. */
+    private fun videoTouchSettings(s: Settings = settings) = if (halfFolded != null) s.copy(scrollStrip = ScrollStrip.OFF) else s
+
+    /** The trackpad below the crease is one whatever the touch mode, with the trackpad's gestures and no bands. */
+    private fun trackpadSettings() = settings.copy(touchMode = TouchMode.TRACKPAD, scrollStrip = ScrollStrip.OFF)
 
     private fun setImmersiveBars(on: Boolean) {
         val c = WindowInsetsControllerCompat(window, window.decorView)
@@ -710,6 +785,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         prefs.settings = s
         settings = s
         connection.refreshDataSaver()
+        layoutChanged()
     }
 
     @Composable
@@ -750,15 +826,20 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         BoxWithConstraints(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             val width = constraints.maxWidth.toFloat()
             val height = constraints.maxHeight.toFloat()
+            SideEffect { streamArea = IntSize(constraints.maxWidth, constraints.maxHeight) }
+            // The window's pixels, as the crease is measured: the stream screen covers the whole window.
+            val fold = halfFolded?.takeIf { it.bottom < constraints.maxHeight }
+            val videoH = fold?.top ?: constraints.maxHeight
+            val widthDp = maxWidth.value
             // Where the keyboard is going, not where its slide has got to: the picture moves once, as it starts.
             val imeTarget = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current)
             val keyboardTop = if (streamUi.showKeyboard && imeTarget > 0 && keyRowHeight > 0) height - imeTarget - keyRowHeight else null
             val composeRoom = with(LocalDensity.current) { (PREEDIT_HEIGHT + 16.dp).toPx() }
             LaunchedEffect(keyboardTop, height) { touchInput?.setKeyboard(keyboardTop, height, composeRoom) }
-            val (frameW, frameH) = fitInside(constraints.maxWidth, constraints.maxHeight, s.width, s.height)
+            val (frameW, frameH) = fitInside(constraints.maxWidth, videoH, s.width, s.height)
             AndroidView(
                 factory = { ctx -> videoView(ctx) },
-                modifier = Modifier.fillMaxSize(),
+                modifier = if (fold != null) Modifier.align(Alignment.TopStart).pixelRows(0, videoH) else Modifier.fillMaxSize(),
                 update = {
                     val frame = videoFrame
                     if (frame != null && (frame.layoutParams.width != frameW || frame.layoutParams.height != frameH)) {
@@ -766,9 +847,12 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                     }
                 },
             )
-            if (streamUi.awdl.banner) {
-                val below = if (awdlBannerBelowCorners(maxWidth.value)) Modifier.padding(top = CORNER_DP.dp) else Modifier
-                AwdlBanner(onDismiss = streamUi::dismissAwdlBanner, modifier = Modifier.align(Alignment.TopCenter).then(below))
+            if (fold != null) {
+                // The whole half takes touches; the surface drawn on it only shows where the trackpad is.
+                Box(Modifier.align(Alignment.TopStart).pixelRows(fold.bottom, constraints.maxHeight - fold.bottom).background(Palette.bg)) {
+                    HalfFoldedTrackpad(Modifier.fillMaxSize())
+                    AndroidView(factory = { ctx -> trackpadView(ctx) }, modifier = Modifier.fillMaxSize(), onRelease = { closeTrackpad() })
+                }
             }
             // Under the corners, which take their own touches over the strip.
             streamUi.bands?.let {
@@ -776,6 +860,12 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
             }
             val st = streamUi.stats
             val note = streamUi.note?.takeIf { settings.showStats || it.always }
+            // The corners are the video's: above the crease when half folded.
+            Box(if (fold != null) Modifier.align(Alignment.TopStart).pixelRows(0, videoH) else Modifier.fillMaxSize()) {
+            if (streamUi.awdl.banner) {
+                val below = if (awdlBannerBelowCorners(widthDp)) Modifier.padding(top = CORNER_DP.dp) else Modifier
+                AwdlBanner(onDismiss = streamUi::dismissAwdlBanner, modifier = Modifier.align(Alignment.TopCenter).then(below))
+            }
             // A reconnect keeps the dot open for as long as it lasts; its route names the note once it is back.
             var lastRoute by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(state) {
@@ -810,7 +900,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
             MenuButton(
                 corner = menuCorner,
                 parentWidth = width,
-                parentHeight = height,
+                parentHeight = videoH.toFloat(),
                 onTap = { streamUi.setMenu(MenuState.MENU, "button") },
                 onCorner = { c ->
                     menuCorner = c
@@ -818,8 +908,17 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                     log("ui menu_corner=${c.key}")
                 },
                 modifier = Modifier.align(menuCorner.alignment()),
-                keyBar = keyBarHeight.takeIf { streamUi.showKeyboard },
+                // Half folded, the keyboard opens over the trackpad below the crease, away from the corners.
+                keyBar = keyBarHeight.takeIf { streamUi.showKeyboard && fold == null },
             )
+            streamUi.radialToast?.let { (entry, at) ->
+                LaunchedEffect(at) {
+                    delay(1400)
+                    streamUi.clearToast()
+                }
+                RadialToast(entry, Modifier.align(Alignment.BottomCenter))
+            }
+            }
             if (streamUi.showKeyboard) {
                 KeyboardWatch(reconnecting)
                 Column(Modifier.fillMaxWidth().align(Alignment.BottomCenter).windowInsetsPadding(WindowInsets.ime).onSizeChanged { keyBarHeight = it.height }) {
@@ -854,19 +953,11 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                 if (streamUi.menu != MenuState.CLOSED) streamUi.closeOverlays("menu")
             }
             // A fold or a turn moves everything under a menu left open.
-            LaunchedEffect(width, height) { streamUi.closeOverlays("resize") }
+            LaunchedEffect(width, height, fold) { streamUi.closeOverlays("resize") }
             // The stream screen stays through a reconnect and goes for any other state.
             DisposableEffect(Unit) { onDispose { streamUi.dropLockQuestion() } }
             // After the stream screen's own BackHandler, so that back closes the menu first.
             streamUi.radial?.let { if (active) RadialMenuOverlay(it, streamUi.bandTint.frame, onPick = ::pickRadial, onClose = streamUi::closeRadial) }
-            // Over the ring, which stays open after a volume or track key; it takes no touches.
-            streamUi.radialToast?.let { (entry, at) ->
-                LaunchedEffect(at) {
-                    delay(1400)
-                    streamUi.clearToast()
-                }
-                RadialToast(entry, Modifier.align(Alignment.BottomCenter))
-            }
             if (active && streamUi.lockQuestion) {
                 ConfirmDialog(
                     title = LockConfirm.TITLE,
@@ -940,7 +1031,8 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         val density = resources.displayMetrics.density
         when (e) {
             is GestureEvent.RadialOpened -> {
-                val area = videoFrame?.parent as? View ?: return
+                // The whole stream screen, not the video's area: half folded, the trackpad below the crease opens it too.
+                val area = streamArea
                 streamUi.openRadial(RadialMenuState.opened(settings.radialMenu, e.x, e.y, e.videoX, e.videoY, area.width.toFloat(), area.height.toFloat(), RadialSize.MARGIN * density))
             }
             is GestureEvent.RadialMoved ->
@@ -1128,19 +1220,22 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         area.addView(frame, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER))
         val v = SurfaceView(ctx)
         frame.addView(v, FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
-        val s = prefs.settings
+        val s = videoTouchSettings(prefs.settings)
         // A new connection's input reports its own strip; the last one's mark must not linger until then.
         streamUi.resetStrip()
         val input = TouchInput(
             frame,
             s,
-            ::onViewport,
+            { v ->
+                trackpadInput?.matchViewport(v)
+                onViewport(v)
+            },
             // The recognizer clicks and fills the screen itself, so no point on the video comes with a command.
             onCommand = { runEntry(it, 0f, 0f, "gesture") },
             onRadial = ::onRadial,
             onStrip = { e -> streamUi.onStrip(e)?.let { at -> liveSetting(settings.copy(stripKnobAt = at), "scroll.strip.knob=%.2f".format(at)) } },
             onStripArea = streamUi::stripAreaChanged,
-            send = ::sendTouch,
+            send = { sendFrom(it, trackpadInput) },
         )
         touchInput = input
         videoFrame = frame
@@ -1166,6 +1261,57 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
             }
         })
         return area
+    }
+
+    /**
+     * The half-folded layout's trackpad: a view over the half below the crease whose touches drive
+     * the Mac's cursor on the video above, sharing the viewport and the cursor with the input there.
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun trackpadView(ctx: Context): View {
+        val v = View(ctx)
+        // Composed after the video, whose view is made first.
+        val frame = videoFrame ?: return v
+        val input = TouchInput(
+            frame,
+            trackpadSettings(),
+            { vp ->
+                touchInput?.matchViewport(vp)
+                onViewport(vp)
+            },
+            onCommand = { runEntry(it, 0f, 0f, "gesture") },
+            onRadial = ::onRadial,
+            surface = v,
+            send = { sendFrom(it, touchInput) },
+        )
+        input.matchViewport(viewport)
+        lastCursor?.let { (x, y) -> input.setCursor(x, y) }
+        trackpadInput = input
+        v.setOnTouchListener { _, e -> input.onTouch(e) }
+        log("ui trackpad shown")
+        return v
+    }
+
+    private fun closeTrackpad() {
+        val input = trackpadInput ?: return
+        trackpadInput = null
+        input.close()
+        log("ui trackpad hidden")
+    }
+
+    /**
+     * A touch's input, sent, with the point it puts the Mac's cursor at handed to the [other] input
+     * on the same video: the trackpad below the crease carries on from a tap above it, and back.
+     */
+    private fun sendFrom(e: InputEvent, other: TouchInput?) {
+        sendTouch(e)
+        val at = when (e) {
+            is InputEvent.Pointer -> e.x to e.y
+            is InputEvent.RightClick -> e.x to e.y
+            else -> return
+        }
+        lastCursor = at
+        other?.setCursor(at.first, at.second)
     }
 
     /**
@@ -1197,4 +1343,13 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         f.post { if (f.hasWindowFocus()) showIme(f) else imeWaitingForFocus = true }
         return f
     }
+}
+
+/**
+ * Exactly [height] pixels tall, the parent's width, [top] pixels down from the top of a Box when
+ * aligned to it. In pixels rather than dp, as the crease is measured, so the halves meet it exactly.
+ */
+private fun Modifier.pixelRows(top: Int, height: Int) = offset { IntOffset(0, top) }.layout { m, c ->
+    val p = m.measure(Constraints.fixed(c.maxWidth, height))
+    layout(p.width, p.height) { p.place(0, 0) }
 }
