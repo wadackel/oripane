@@ -158,9 +158,10 @@ keyboard:
   sends back the plain text the clipboard then holds: what was just selected, or, with nothing
   selected, whatever was copied last, in any app. The host sends it only in answer to the phone's
   request, never on its own, and never text a password manager marked as concealed
-  (`org.nspasteboard.ConcealedType`; text read just before the mark lands is thrown away and read
-  again), anything that is not plain text, or more than 128 KiB. A password copied by an app that
-  does not mark it is sent like any other text. The phone writes to its own clipboard only in
+  (`org.nspasteboard.ConcealedType`; text read up to 50 ms before the mark lands is thrown away and
+  read again, but a mark that comes later than that is too late), anything that is not plain text,
+  or more than 128 KiB. A password copied by an app that does not mark it is sent like any other
+  text. The phone writes to its own clipboard only in
   answer to a request it made. A host streaming the test pattern (`--source test`), which may pair
   without asking, reads a pasteboard of its own (`oripane-test`, or the one `ORIPANE_PASTEBOARD`
   names), never the Mac's clipboard.

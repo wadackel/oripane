@@ -14,8 +14,8 @@ public enum ClipboardReply: Equatable {
         /// Over `Clipboard.maxBytes`.
         case tooLarge = "too_large"
         case empty
-        /// It holds text, but reading it gave none: macOS kept it from the host (its pasteboard
-        /// privacy setting), or the app that copied it did not hand it over.
+        /// It holds text, but reading it gave none, for example because the app that copied it
+        /// did not hand it over.
         case denied
         /// It kept changing while the host read it, so what was read may not be what is there.
         case busy
