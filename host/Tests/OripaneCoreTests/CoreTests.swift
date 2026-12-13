@@ -922,3 +922,72 @@ import Testing
         #expect(ClipboardWait.next(changed: false, elapsedMs: ClipboardWait.limitMs) == .read(afterMs: 0))
     }
 }
+
+@Suite struct HideScreenTests {
+    @Test func aKeyOrAClickAtTheMacCountsAndTheMouseMovingDoesNot() {
+        let own: Int64 = 500
+        // Key down, modifier, left, right and other mouse buttons, from the hardware (pid 0) or another program.
+        for type: UInt32 in [10, 12, 1, 3, 25] {
+            #expect(HideScreen.isSomeoneAtTheMac(eventType: type, sourcePid: 0, ownPid: own))
+            #expect(HideScreen.isSomeoneAtTheMac(eventType: type, sourcePid: 321, ownPid: own))
+        }
+        // Mouse moved, dragged, scroll wheel, key up, mouse up.
+        for type: UInt32 in [5, 6, 22, 11, 2] {
+            #expect(!HideScreen.isSomeoneAtTheMac(eventType: type, sourcePid: 0, ownPid: own))
+        }
+    }
+
+    @Test func thePhonesInputNeverCounts() {
+        for type in HideScreen.lockingEvents {
+            #expect(!HideScreen.isSomeoneAtTheMac(eventType: type, sourcePid: 500, ownPid: 500))
+        }
+    }
+
+    @Test func theNoticeCoversEveryDisplaySomeoneAtTheMacSees() {
+        let builtIn = HideScreen.Display(id: 1, virtual: false, mirrored: false)
+        let external = HideScreen.Display(id: 2, virtual: false, mirrored: false)
+        let extend = HideScreen.Display(id: 9, virtual: true, mirrored: false)
+        let match = HideScreen.Display(id: 9, virtual: true, mirrored: true)
+        #expect(HideScreen.covered([builtIn, external], fake: false) == [1, 2])
+        // Extend: the virtual display is the phone's alone.
+        #expect(HideScreen.covered([builtIn, extend], fake: false) == [1])
+        // Match: the physical display shows the virtual one, which is all macOS lists.
+        #expect(HideScreen.covered([match], fake: false) == [9])
+    }
+
+    @Test func aFakedNoticeCoversOnlyWhatNobodyAtTheMacSees() {
+        let builtIn = HideScreen.Display(id: 1, virtual: false, mirrored: false)
+        #expect(HideScreen.covered([builtIn, HideScreen.Display(id: 9, virtual: true, mirrored: false)], fake: true) == [9])
+        #expect(HideScreen.covered([HideScreen.Display(id: 9, virtual: true, mirrored: true)], fake: true) == [])
+        #expect(HideScreen.covered([builtIn], fake: true) == [])
+    }
+
+    @Test func aTestHostFakesHidingUnlessToldNotTo() {
+        #expect(!HideScreen.fake(environment: [:], testSource: false))
+        #expect(HideScreen.fake(environment: [:], testSource: true))
+        #expect(HideScreen.fake(environment: ["ORIPANE_FAKE_HIDE": "1"], testSource: false))
+        #expect(!HideScreen.fake(environment: ["ORIPANE_FAKE_HIDE": "0"], testSource: true))
+    }
+
+    @Test func aLaunchLocksAfterACrashButNotAcrossARestart() {
+        let record = HideScreen.Record(boot: "B", pid: 7, started: 100)
+        #expect(HideScreen.recovery(nil, currentBoot: "B", writerRunning: false) == .none)
+        #expect(HideScreen.recovery(record, currentBoot: "B", writerRunning: false) == .lock)
+        #expect(HideScreen.recovery(record, currentBoot: "A", writerRunning: false) == .forget)
+    }
+
+    @Test func aSecondHostLeavesTheRunningHostsRecordAlone() {
+        let record = HideScreen.Record(boot: "B", pid: 7, started: 100)
+        #expect(HideScreen.recovery(record, currentBoot: "B", writerRunning: true) == .leave)
+        // The pid is only meaningful within the boot that wrote it.
+        #expect(HideScreen.recovery(record, currentBoot: "A", writerRunning: true) == .forget)
+    }
+
+    @Test func onlyMoreEventsThanTheHostPostedCountAsSomeoneAtTheMac() {
+        #expect(!HideScreen.isUncountedInput(countedSince: 0, postedSince: 0))
+        #expect(!HideScreen.isUncountedInput(countedSince: 40, postedSince: 40))
+        // A post the host has marked but the HID system has not counted yet.
+        #expect(!HideScreen.isUncountedInput(countedSince: 40, postedSince: 41))
+        #expect(HideScreen.isUncountedInput(countedSince: 41, postedSince: 40))
+    }
+}

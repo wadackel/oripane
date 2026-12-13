@@ -2,7 +2,8 @@
 # A test host beside the owner's Oripane.app on 47800/47801: a fixed state dir, port 47940, the
 # synthetic source, input logged instead of injected, no Bonjour, pairings approved unasked
 # (only with the synthetic source, below), and Copy to phone answered from the pasteboard
-# $ORIPANE_PASTEBOARD, else oripane-testhost, never the owner's clipboard.
+# $ORIPANE_PASTEBOARD, else oripane-testhost, never the owner's clipboard. Hiding the Mac's screen
+# is faked unless $ORIPANE_FAKE_HIDE is 0: it never locks the Mac or covers a display anyone sees.
 #   tools/testhost run [options]  build the host (release) and run it in the foreground; start it
 #                                 with the agent tool's background mode. Options go to
 #                                 `oripane-host run` ahead of the defaults, so --port, --source or
@@ -31,7 +32,7 @@ dir="${ORIPANE_TESTHOST_DIR:-${tmp%/}/oripane-testhost}"
 pidfile="$dir/pid"
 log="$dir/host.log"
 
-usage() { sed -n '2,23p' "$self"; exit 2; }
+usage() { sed -n '2,24p' "$self"; exit 2; }
 
 # The pid file's process, but only while it is a run of this script (building) or the host one
 # became: a pid since reused by another process must never get a signal. Any checkout's run
@@ -94,6 +95,8 @@ case "${1:-}" in
     export ORIPANE_STATE_DIR="$state"
     # Copy to phone reads this pasteboard, never the owner's clipboard (oripane-host --help).
     export ORIPANE_PASTEBOARD="${ORIPANE_PASTEBOARD:-oripane-testhost}"
+    # Also with --source screen, which would otherwise lock the owner's Mac (oripane-host --help).
+    export ORIPANE_FAKE_HIDE="${ORIPANE_FAKE_HIDE:-1}"
     # $approve unquoted: empty, it adds no word (an empty array would trip set -u on bash 3.2).
     exec "$exe" run "$@" --port 47940 --source test --dry-run-input --no-bonjour $approve 2> >(tee -a "$log")
     ;;

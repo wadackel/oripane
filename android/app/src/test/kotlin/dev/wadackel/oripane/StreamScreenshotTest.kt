@@ -21,6 +21,8 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertIsOff
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
@@ -30,6 +32,7 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
+import com.google.common.truth.Truth.assertThat
 import com.google.common.truth.Truth.assertWithMessage
 import org.junit.Assume.assumeTrue
 import org.junit.Rule
@@ -287,12 +290,20 @@ class StreamScreenshotTest(private val size: FoldSize) {
         shot("clipboard_toast_refused")
     }
 
+    @Test
+    fun lockedToast() {
+        compose.setContent { StreamFrame { LockedToast(Modifier.align(Alignment.BottomCenter)) } }
+        shot("locked_toast")
+    }
+
     private fun menu(
         page: MenuState,
         reconnecting: Boolean = false,
         streamMode: String = "extend",
         macName: String = "Mac Studio",
         settings: Settings = Settings.defaults,
+        hide: HideState? = HideState(on = false, available = true),
+        onHide: (Boolean) -> Unit = {},
     ) {
         val model = MenuModel(
             menu = page,
@@ -303,6 +314,7 @@ class StreamScreenshotTest(private val size: FoldSize) {
             reconnecting = reconnecting,
             streamMode = streamMode,
             zoomed = true,
+            hide = hide,
             settings = settings,
             onBack = {},
             onDismissed = {},
@@ -315,6 +327,7 @@ class StreamScreenshotTest(private val size: FoldSize) {
             onDisplayPage = {},
             onMac = {},
             onCopyToPhone = {},
+            onHide = onHide,
             onDisconnect = {},
             onSetting = { _, _ -> },
         )
@@ -325,6 +338,33 @@ class StreamScreenshotTest(private val size: FoldSize) {
     fun menuSheet() {
         menu(MenuState.MENU)
         shot("menu_sheet")
+    }
+
+    @Test
+    fun menuSheetWithTheMacsScreenHidden() {
+        menu(MenuState.MENU, hide = HideState(on = true, available = true))
+        shot("menu_sheet_hidden")
+    }
+
+    @Test
+    fun theHideRowAsksTheMacAndLeavesTheSwitchToItsAnswer() {
+        val asked = mutableListOf<Boolean>()
+        menu(MenuState.MENU, hide = HideState(on = false, available = true), onHide = { asked += it })
+        compose.onNodeWithText(HIDE_SCREEN).performClick()
+        assertThat(asked).containsExactly(true)
+        compose.onNodeWithText(HIDE_SCREEN).assertIsOff()
+    }
+
+    @Test
+    fun theHideRowIsOffForAMacThatCannotHide() {
+        menu(MenuState.MENU, hide = HideState(on = false, available = false))
+        compose.onNodeWithText(HIDE_SCREEN).assertIsNotEnabled()
+    }
+
+    @Test
+    fun theHideRowIsMissingForAMacThatNeverSaid() {
+        menu(MenuState.MENU, hide = null)
+        compose.onNodeWithText(HIDE_SCREEN).assertDoesNotExist()
     }
 
     @Test

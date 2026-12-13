@@ -111,6 +111,8 @@ class StreamClient(
         fun onWarning(awdl: Boolean)
         /** Only an answer to [sendCopyToPhone]; one nobody asked for never arrives here. */
         fun onClipboard(reply: ClipboardReply)
+        /** Every `hide_state`; [lockedAtMac] when a key or a click at the Mac locked it since a phone last heard. */
+        fun onHideState(state: HideState, lockedAtMac: Boolean)
         fun onAuthenticated(pairing: Pairing, hostId: String, name: String, tailnet: List<String>, addr: String)
     }
 
@@ -387,6 +389,12 @@ class StreamClient(
                 }
                 "pong" -> pong(m.getLong("c"), m.getLong("h"))
                 "warn" -> if (m.optString("code") == "awdl") listener.onWarning(m.optBoolean("active"))
+                "hide_state" -> {
+                    val state = HideState(on = m.optBoolean("on"), available = m.optBoolean("available"))
+                    val locked = m.optString("locked") == "input"
+                    log("hide state on=${state.on} available=${state.available} locked=${m.optString("locked").ifEmpty { "-" }}")
+                    listener.onHideState(state, locked)
+                }
                 "clipboard" -> {
                     val reply = ClipboardReply.of(if (m.has("text")) m.getString("text") else null, m.optString("refused"))
                     val asked = clipboardRequests.answered()
@@ -456,6 +464,9 @@ class StreamClient(
         clipboardRequests.asked()
         sendControl(json("t" to "copy_to_phone"))
     }
+
+    /** Hides the Mac's screen or shows it again; the answer comes back as a `hide_state`. */
+    fun sendHide(on: Boolean) = sendControl(json("t" to "hide", "on" to on))
 
     private fun pong(c: Long, h: Long) {
         lastPongMs = System.nanoTime() / 1_000_000

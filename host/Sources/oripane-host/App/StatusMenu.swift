@@ -86,6 +86,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(i)
         }
         menu.addItem(.separator())
+        menu.addItem(hideItem())
+        menu.addItem(.separator())
         if app.pairing.remaining == nil {
             let pair = action("Pair a New Phone…", #selector(openPairing))
             // A window opened while nothing listens would only run down its two minutes.
@@ -105,6 +107,24 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         menu.addItem(action("About Oripane", #selector(about)))
         menu.addItem(.separator())
         menu.addItem(action("Quit Oripane", #selector(quit), key: "q"))
+    }
+
+    /// Only turns hiding on: while hidden, the click that opens this menu locks the Mac.
+    private func hideItem() -> NSMenuItem {
+        let item = action("Hide the Mac's Screen", #selector(hideScreen))
+        switch app.hider.state {
+        case .pending:
+            item.title = "Hiding the Mac's Screen…"
+            item.isEnabled = false
+        case .hidden:
+            item.state = .on
+            item.isEnabled = false
+        case .shown:
+            // Nothing could connect to use the Mac meanwhile.
+            item.isEnabled = app.setupModel.pairingReady && app.hider.unavailable == nil
+            if app.hider.unavailable == "accessibility" { item.title = "Hide the Mac's Screen (needs Accessibility)" }
+        }
+        return item
     }
 
     private func pairedPhones() -> NSMenuItem {
@@ -168,6 +188,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     }
 
     @objc private func openPairing() { app.openPairing() }
+    @objc private func hideScreen() { app.hideScreen() }
     @objc private func stopPairing() { app.stopPairing() }
     @objc private func loginSettings() { LoginItem.openSettings() }
     @objc private func setup() { app.showSetup() }

@@ -1,7 +1,8 @@
 /**
  * What the stream screen shows over the video, for one activity: the menu sheet, the radial menu
- * with its toast and the Lock screen question, the toast of what Copy to phone brought, the status corner's details, the AWDL banner, the
- * key row and the scroll bands' touch and tint. Main thread only. MainActivity keeps the views, the touch
+ * with its toast and the Lock screen question, the toast of what Copy to phone brought, whether the
+ * Mac's screen is hidden and the toast when a key or a click at the Mac locked it, the status
+ * corner's details, the AWDL banner, the key row and the scroll bands' touch and tint. Main thread only. MainActivity keeps the views, the touch
  * wiring, the viewport and everything sent to the Mac.
  */
 package dev.wadackel.oripane
@@ -44,6 +45,12 @@ class StreamScreenState(private val log: (String) -> Unit) {
     /** What Copy to phone last brought, counted as [radialToast]; it shows in the same place, so one of the two at a time. */
     var clipboardToast by mutableStateOf<Pair<ClipboardReply, Int>?>(null)
         private set
+    /** Where hiding the Mac's screen stands, null until the Mac says, and for a Mac that never does. */
+    var hide by mutableStateOf<HideState?>(null)
+        private set
+    /** A key or a click at the Mac locked it, counted as [radialToast]; shown in the same place. */
+    var lockedToast by mutableStateOf<Int?>(null)
+        private set
     /** Lock screen was picked on the radial menu: the stream screen asks before sending it. */
     var lockQuestion by mutableStateOf(false)
         private set
@@ -81,6 +88,16 @@ class StreamScreenState(private val log: (String) -> Unit) {
         statsExpanded = false
         lastStream = null
         pendingMode = null
+        hide = null
+    }
+
+    fun onHideState(state: HideState, lockedAtMac: Boolean) {
+        hide = state
+        if (lockedAtMac) {
+            radialToast = null
+            clipboardToast = null
+            lockedToast = ++toastCount
+        }
     }
 
     fun onStream(stream: ClientState.Streaming): StreamChange {
@@ -207,17 +224,20 @@ class StreamScreenState(private val log: (String) -> Unit) {
 
     fun showToast(entry: RadialEntry) {
         clipboardToast = null
+        lockedToast = null
         radialToast = entry to ++toastCount
     }
 
     fun showClipboard(reply: ClipboardReply) {
         radialToast = null
+        lockedToast = null
         clipboardToast = reply to ++toastCount
     }
 
     fun clearToast() {
         radialToast = null
         clipboardToast = null
+        lockedToast = null
     }
 
     // MARK: Lock screen question

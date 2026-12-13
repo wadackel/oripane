@@ -91,7 +91,8 @@ Tailscale may relay the encrypted traffic when the two cannot reach each other d
 
 - No audio.
 - One phone streams at a time; a second one connecting takes over.
-- Away from home the Mac has to be running and unlocked.
+- Away from home the Mac has to be running and unlocked. "Hide the Mac's Screen" keeps it so with
+  a notice over its screen, and a key or a click at the Mac locks it.
 - Requires macOS 14 or later and Android 13 or later.
 
 ## Building

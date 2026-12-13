@@ -49,6 +49,10 @@ public enum HostCommandLine {
                                        is refused with version_mismatch
       ORIPANE_PASTEBOARD=<name>        answer Copy to phone from the pasteboard <name> instead of the
                                        Mac's clipboard (with --source test, oripane-test unless set)
+      ORIPANE_FAKE_HIDE=1|0            1: hiding the Mac's screen logs each lock instead of locking, draws
+                                       the notice only on this host's own virtual display, never on one
+                                       anyone at the Mac sees, and lets every key and click through
+                                       (with --source test, 1 unless set)
     """
 
     public static let displayCheckSteps = ["create", "stream", "resize", "recreate", "match"]

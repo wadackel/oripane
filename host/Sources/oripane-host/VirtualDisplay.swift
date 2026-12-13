@@ -10,6 +10,8 @@ import Foundation
 /// the Mac lays it out at half that size in points so the UI stays readable on a phone-sized panel.
 final class VirtualDisplay {
     private static var serial = UInt32(Date().timeIntervalSince1970) & 0xFFFF
+    private static let ownedLock = NSLock()
+    private static var owned: Set<CGDirectDisplayID> = []
     let displayID: CGDirectDisplayID
     let maxPixels: Int
     private(set) var pixelWidth: Int
@@ -39,9 +41,21 @@ final class VirtualDisplay {
         guard display.apply(settings) else { return nil }
         self.display = display
         self.displayID = display.displayID
+        Self.ownedLock.lock(); Self.owned.insert(display.displayID); Self.ownedLock.unlock()
         self.maxPixels = maxPixels
         self.pixelWidth = pixelWidth & ~1
         self.pixelHeight = pixelHeight & ~1
+    }
+
+    deinit {
+        Self.ownedLock.lock(); Self.owned.remove(displayID); Self.ownedLock.unlock()
+    }
+
+    /// Whether this process created the display `id`: another host's display carries the same
+    /// vendor and product, so only this set tells them apart. Any thread.
+    static func isOwned(_ id: CGDirectDisplayID) -> Bool {
+        ownedLock.lock(); defer { ownedLock.unlock() }
+        return owned.contains(id)
     }
 
     /// Settings with exactly one mode, or nil when that mode would not fit the descriptor: an

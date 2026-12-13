@@ -31,6 +31,7 @@ class ConnectionController(
         fun onStats(stats: Stats)
         fun onWarning(awdl: Boolean)
         fun onClipboard(reply: ClipboardReply)
+        fun onHideState(state: HideState, lockedAtMac: Boolean)
         fun onDataSaver(active: Boolean)
     }
 
@@ -362,6 +363,7 @@ class ConnectionController(
             override fun onStats(stats: Stats) = post(cl) { ui.onStats(stats) }
             override fun onWarning(awdl: Boolean) = post(cl) { ui.onWarning(awdl) }
             override fun onClipboard(reply: ClipboardReply) = post(cl) { ui.onClipboard(reply) }
+            override fun onHideState(state: HideState, lockedAtMac: Boolean) = post(cl) { ui.onHideState(state, lockedAtMac) }
             override fun onAuthenticated(pairing: Pairing, hostId: String, name: String, tailnet: List<String>, addr: String) =
                 post(cl) { remember(pairing, hostId, name, tailnet, addr) }
         }, controlPort = controlPort, mediaPort = controlPort + 1)

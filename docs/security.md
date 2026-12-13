@@ -22,7 +22,8 @@ Mac's screen and clicks and types on it. The realistic concerns, in order:
    key is.
 
 Out of scope: other programs that run as the same macOS user (see "Same-user programs" below), a
-rooted phone or one with an attacker holding it unlocked, and someone at the Mac itself.
+rooted phone or one with an attacker holding it unlocked, and someone at the Mac itself, except
+while the Mac's screen is hidden, where "Hiding the Mac's screen" below says what holds.
 
 ## Pairing
 
@@ -169,7 +170,9 @@ keyboard:
   own screen until the session ends.
 - **Keep the Mac's display on.** For as long as a session lasts, the host keeps the display from
   turning off, so the screen lock that follows display sleep does not start. The phone app disconnects
-  a minute after it goes to the background; from then on the Mac's own sleep and lock settings apply.
+  a minute after it goes to the background; from then on the Mac's own sleep and lock settings apply,
+  unless the screen is hidden.
+- **Hide the Mac's screen, and keep it unlocked while hidden.** See "Hiding the Mac's screen" below.
 - **Take the session over.** One phone streams at a time; a second paired phone that connects
   replaces the first, which is told not to reconnect.
 
@@ -178,6 +181,71 @@ the Mac; Copy to phone then presses no ⌘C, but still sends what the clipboard 
 carries no files or audio, and clipboard text only as above, but through the screen and the
 keyboard a paired phone can do anything the logged-in user can, such as open Terminal and run a
 command.
+
+## Hiding the Mac's screen
+
+"Hide the Mac's Screen" in the Mac's menu bar, or the switch in the phone's menu during a session,
+covers every display someone at the Mac can see with a dark notice, so the desktop is not on show
+while the phone uses it from away. The Mac stays logged in and unlocked the whole time: the notice
+hides the screen, it does not lock it. While hidden, the host keeps the display from turning off,
+session or not, so the lock that follows display sleep never starts.
+
+- **Only a person at the Mac or the phone ends it.** The phone's switch turns it off. A key press
+  or a click on the Mac's own keyboard or mouse locks the Mac at once with macOS's Lock Screen, and
+  hiding ends behind the lock screen. The key or click that locks it is held back from the app
+  under the notice, and so is anything pressed in the moment before the lock. Moving the mouse
+  alone, or scrolling, does not lock. Input from the phone never counts: the host tells it apart
+  by the process that posted the event, so a key or a click another program on the Mac posts into
+  the system's input stream (a remote-control app, an automation) locks it like the hardware does.
+  One that hands its keys to a single app, or posts them where that stream reaches the session, is
+  not seen.
+- **Behind Secure Event Input the key gets through first.** While a password field or Terminal's
+  Secure Keyboard Entry has the keyboard, macOS shows no program the keys, so none can be held
+  back. Every 0.2 seconds the host also compares, for each kind of key and click, how many the
+  Mac's input system has counted with how many it posted for the phone; any more locks the Mac the
+  same way. It starts counting a kind at the first check that finds the phone has sent none of
+  that kind since the latest of hiding starting, a failed lock, or the check before; a key pressed
+  before then is not counted. Every key pressed until the lock screen is up reaches the app.
+  Whether the Mac's own keyboard still moves these counts behind Secure Event Input has not been
+  checked on a Mac.
+- **A lock that does not take keeps the screen hidden.** The lock function is private API. The host
+  waits up to three seconds for the session to report the screen locked; until then, and for good
+  when it is not, the notice stays up and keys and clicks stay held back from the tap, and the next
+  one tries again (`hide lock_failed` in the log). Behind Secure Event Input, keys get through
+  during every attempt. After a lock attempt, macOS's screen-unlocked notification ends hiding
+  (`hide off by=unlock`), so a lock that took without the session saying so does not keep out
+  whoever unlocked it. Any program on the Mac can post that notification: with a lock function that
+  does nothing, a program that first trips a lock could end hiding this way.
+- **Some ways in are not watched.** Moving the pointer into a hot corner, a trackpad gesture such
+  as Mission Control's, Siri or Voice Control, and the Touch Bar's buttons do not lock. Whether what
+  the first two open draws above the notice has not been checked on a Mac.
+- **The notice says nothing of the phone.** It says Oripane is hiding the screen and that a key or
+  a click locks the Mac. It does not name the phone and shows nothing of the desktop. The pointer
+  stays visible on it, because the phone's stream shows the same pointer.
+- **The phone hears why.** After a lock at the Mac, the next session's phone is told once that a
+  key or a click at the Mac locked it.
+- **It cannot start unwatched.** Without the Accessibility permission the host cannot watch the
+  keyboard and mouse, and without macOS's lock function it could not lock: either way it refuses
+  to hide, the menu item is off, and the phone's switch is greyed out.
+- **Quitting while hidden locks first**, whatever asks it to quit (the menu, `tools/app quit`, an
+  update, logout), and the notice stays up for a second after the lock so the desktop does not
+  show before the lock screen. A lock that does not take at quit leaves the record below in place.
+- **A crash leaves the desktop on show until the next launch.** The notice is a window of the
+  host's and goes with it. While hidden, the host keeps a record (`hidden.json` in its state
+  directory, with the Mac's boot session and the host's process id and start time), and the next
+  launch locks the Mac if the Mac has not restarted since; after a restart the login window has
+  already been passed, and the launch neither locks nor hides. A host refuses to hide when it
+  cannot write the record, when another running host's record is there, and while the lock a
+  record called for has not taken. A launch leaves alone a record whose host is still running, and
+  keeps the record until its lock takes. Between the crash and that launch, which nothing starts by itself, the unlocked
+  desktop is on the Mac's screen for anyone there.
+- **A display that appears while hidden** is covered within 0.3 seconds; the notice waits for the
+  stream to leave it out first, so the phone does not see the notice instead of the desktop.
+- **A host streaming the test pattern fakes it** (`--source test`, or `ORIPANE_FAKE_HIDE=1`, which
+  `tools/testhost` sets): it logs each lock instead of locking, draws the notice only on the
+  virtual displays it created itself, and lets every key and click through. Its record is
+  `hidden-fake.json`, so it never replaces or removes a real host's. `ORIPANE_FAKE_HIDE=0` makes
+  it real.
 
 ## Where the keys live
 
