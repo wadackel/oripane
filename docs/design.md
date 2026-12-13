@@ -198,8 +198,10 @@ light screen and a dark one alike.
   reconnecting it stays open with the attempt, and the dot pulses. A tap shows the detailed stats.
 - **Menu sheet:** the head names the Mac (icon, name, mode · route · frame rate) with Disconnect as
   a red power button. Then two surfaces of 48 dp rows, one line each at the default sizes: what acts now (Show keyboard, Reset
-  zoom while zoomed, Mac controls ›) and what opens a page (Display mode with its value ›, Live
-  settings ›).
+  zoom while zoomed, Mac controls ›, Hide the Mac's screen with a switch at its end) and what opens
+  a page (Display mode with its value ›, Live settings ›). A row that turns something on the Mac
+  on or off takes the pages' switch (`SwitchMark`), toggled by the whole row, and stays open; the
+  switch shows what the Mac last said, not the tap.
 - **Key row:** a `surface1` bar above the soft keyboard with the 1 px top highlight; its keys are
   48 × 40 dp. A part that can be dragged as a whole, as the row moves the video, says so with a grip:
   a 28 × 3 dp `textFaint` pill centred on its top edge, inside its padding and clear of what it holds.

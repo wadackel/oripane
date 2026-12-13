@@ -73,7 +73,7 @@ final class InputInjector {
     private func post(_ stroke: KeyStroke) {
         let e = CGEvent(keyboardEventSource: source, virtualKey: stroke.code, keyDown: stroke.down)
         e?.flags = CGEventFlags(rawValue: stroke.flags)
-        e?.post(tap: .cghidEventTap)
+        e?.postFromPhone()
     }
 
     func text(_ s: String) {
@@ -84,7 +84,7 @@ final class InputInjector {
                 for down in [true, false] {
                     let e = CGEvent(keyboardEventSource: source, virtualKey: 0, keyDown: down)
                     chunk.withUnsafeBufferPointer { e?.keyboardSetUnicodeString(stringLength: $0.count, unicodeString: $0.baseAddress) }
-                    e?.post(tap: .cghidEventTap)
+                    e?.postFromPhone()
                 }
             }
         }
@@ -100,7 +100,7 @@ final class InputInjector {
             log("input release button=\(button ? 1 : 0) keys=\(keys.count)\(suffix)")
             guard !dryRun else { return }
             if button, let at = CGEvent(source: nil)?.location {
-                CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: at, mouseButton: .left)?.post(tap: .cghidEventTap)
+                CGEvent(mouseEventSource: source, mouseType: .leftMouseUp, mouseCursorPosition: at, mouseButton: .left)?.postFromPhone()
             }
             keys.forEach(post)
         }
@@ -138,7 +138,7 @@ final class InputInjector {
     private func bringCursor() {
         let b = CGDisplayBounds(displayID)
         guard let at = CGEvent(source: nil)?.location, !b.contains(at) else { return }
-        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: b.midX, y: b.midY), mouseButton: .left)?.post(tap: .cghidEventTap)
+        CGEvent(mouseEventSource: source, mouseType: .mouseMoved, mouseCursorPosition: CGPoint(x: b.midX, y: b.midY), mouseButton: .left)?.postFromPhone()
     }
 
     /// The modifier keys go down and up around the key, as a hand would press them: the app
@@ -152,7 +152,7 @@ final class InputInjector {
             let e = CGEvent(source: source)
             e?.type = .flagsChanged
             e?.flags = []
-            e?.post(tap: .cghidEventTap)
+            e?.postFromPhone()
         }
     }
 
@@ -163,7 +163,7 @@ final class InputInjector {
             NSEvent.otherEvent(
                 with: .systemDefined, location: .zero, modifierFlags: NSEvent.ModifierFlags(rawValue: UInt(state << 8)),
                 timestamp: 0, windowNumber: 0, context: nil, subtype: 8, data1: type << 16 | state << 8, data2: -1
-            )?.cgEvent?.post(tap: .cghidEventTap)
+            )?.cgEvent?.postFromPhone()
         }
     }
 
@@ -206,7 +206,7 @@ final class InputInjector {
             let e = CGEvent(mouseEventSource: source, mouseType: type, mouseCursorPosition: p, mouseButton: .left)
             // Without it every press is a first click, and two taps never make a double click.
             if type != .mouseMoved { e?.setIntegerValueField(.mouseEventClickState, value: Int64(clickState)) }
-            e?.post(tap: .cghidEventTap)
+            e?.postFromPhone()
         case let .scroll(dx, dy):
             let (sx, sy) = scrollCarry.take(Double(dx) * scrollScale, Double(dy) * scrollScale)
             guard sx != 0 || sy != 0 else { return }
@@ -215,7 +215,7 @@ final class InputInjector {
                 log("input scroll dx=\(sx) dy=\(sy) dry_run=1")
                 return
             }
-            CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: sy, wheel2: sx, wheel3: 0)?.post(tap: .cghidEventTap)
+            CGEvent(scrollWheelEvent2Source: source, units: .pixel, wheelCount: 2, wheel1: sy, wheel2: sx, wheel3: 0)?.postFromPhone()
         case let .rightClick(x, y):
             clicks.rightClick()
             guard !dryRun else {
@@ -224,8 +224,8 @@ final class InputInjector {
             }
             let p = point(x, y)
             log("input right_click")
-            CGEvent(mouseEventSource: source, mouseType: .rightMouseDown, mouseCursorPosition: p, mouseButton: .right)?.post(tap: .cghidEventTap)
-            CGEvent(mouseEventSource: source, mouseType: .rightMouseUp, mouseCursorPosition: p, mouseButton: .right)?.post(tap: .cghidEventTap)
+            CGEvent(mouseEventSource: source, mouseType: .rightMouseDown, mouseCursorPosition: p, mouseButton: .right)?.postFromPhone()
+            CGEvent(mouseEventSource: source, mouseType: .rightMouseUp, mouseCursorPosition: p, mouseButton: .right)?.postFromPhone()
         }
     }
 
@@ -233,5 +233,30 @@ final class InputInjector {
         let b = CGDisplayBounds(displayID)
         let cx = min(max(CGFloat(x), 0), 1), cy = min(max(CGFloat(y), 0), 1)
         return CGPoint(x: b.minX + cx * (b.width - 1), y: b.minY + cy * (b.height - 1))
+    }
+}
+
+/// How many events of each type the host has posted for the phone. The HID system's event counts
+/// take these posts like the Mac's own keyboard and mouse, one per post of the same type; a hidden
+/// screen tells the two apart by these counts. Marked before posting, so a post the HID system
+/// has counted is always counted here too. Any thread.
+enum PostedInput {
+    private static let lock = NSLock()
+    private static var counts: [UInt32: UInt32] = [:]
+
+    static func count(_ type: CGEventType) -> UInt32 {
+        lock.lock(); defer { lock.unlock() }
+        return counts[type.rawValue] ?? 0
+    }
+
+    static func mark(_ type: CGEventType) {
+        lock.lock(); counts[type.rawValue, default: 0] &+= 1; lock.unlock()
+    }
+}
+
+extension CGEvent {
+    func postFromPhone() {
+        PostedInput.mark(type)
+        post(tap: .cghidEventTap)
     }
 }

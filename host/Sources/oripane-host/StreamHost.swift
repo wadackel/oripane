@@ -33,7 +33,15 @@ final class StreamHost: Approver {
     private let sendQueue = DispatchQueue(label: "oripane.send", qos: .userInteractive)
     private let awdl = AwdlGuard()
     /// Held while a session exists, on the host's queue.
-    private let awake = DisplayAwake(name: "Oripane: a phone is connected")
+    private let awake = DisplayAwake(name: "Oripane: a phone is connected", reason: "session")
+    /// Held while the screen is hidden, session or not, on the host's queue.
+    private let hiddenAwake = DisplayAwake(name: "Oripane: the Mac's screen is hidden", reason: "hidden")
+    /// Main thread only, as everything it does.
+    private let hider: ScreenHider
+    /// What the hider last reported, kept on the host's queue for the next session.
+    private var hidden = false
+    /// Hiding ended in a lock because someone was at the Mac, and no phone has been told yet.
+    private var lockedUnheard = false
     private let clipboard: ClipboardReader
     /// The app's dialog; without one, a request is asked on the terminal.
     var approver: Approver?
@@ -57,9 +65,10 @@ final class StreamHost: Approver {
         }
     }
 
-    init(options: HostOptions, store: PairingStore = PairingStore()) throws {
+    init(options: HostOptions, store: PairingStore = PairingStore(), hider: ScreenHider) throws {
         self.options = options
         self.store = store
+        self.hider = hider
         clipboard = ClipboardReader(name: Clipboard.pasteboardName(environment: ProcessInfo.processInfo.environment, testSource: options.source == "test"))
         hostId = HostIdentity.load()
         // Off `queue`: resolving the computer name can block.
@@ -72,14 +81,20 @@ final class StreamHost: Approver {
             log("awdl active=\(active)")
             self?.queue.async { self?.session?.control.send(["t": "warn", "code": "awdl", "active": active]) }
         }
+        hider.onChange = { [weak self] hidden, locked in self?.queue.async { self?.hideChanged(hidden, locked: locked) } }
     }
 
     /// Stops the stream and removes the virtual display before the process exits, so the display
     /// is never dropped in the middle of a mode change.
+    /// A hidden screen locks first, while the phone may still be streaming.
     func shutdown(then finish: @escaping () -> Void) {
-        queue.async { [self] in
-            if let s = session { end(s) }
-            enqueue { finish() }
+        DispatchQueue.main.async { [self] in
+            hider.quit { [self] in
+                queue.async { [self] in
+                    if let s = session { end(s) }
+                    enqueue { finish() }
+                }
+            }
         }
     }
 
@@ -289,6 +304,7 @@ final class StreamHost: Approver {
         let tailnet = Tailnet.addresses(interfaceAddresses())
         c.send(["t": "auth_ok", "sessionId": Int(s.id), "hostId": hostId.base64EncodedString(), "name": name, "tailnet": tailnet])
         if awdl.active { c.send(["t": "warn", "code": "awdl", "active": true]) }
+        sendHideState(s)
         log("session start id=\(s.id) name=\(c.clientName)")
         awake.hold()
         report()
@@ -379,11 +395,36 @@ final class StreamHost: Approver {
                     s.control.send(reply.message)
                 }
             }
+        case "hide":
+            let on = m["on"] as? Bool ?? false
+            log("hide request on=\(on) session=\(s.id)")
+            DispatchQueue.main.async { [hider] in on ? hider.hide(by: "phone") : hider.show(by: "phone") }
         case "bye":
             s.control.close(reason: "bye")
         default:
             log("control unknown_message t=\(m["t"] ?? "nil")")
         }
+    }
+
+    // MARK: Hiding the Mac's screen
+
+    private func hideChanged(_ hidden: Bool, locked: String?) {
+        self.hidden = hidden
+        if hidden { hiddenAwake.hold() } else { hiddenAwake.release() }
+        if locked != nil { lockedUnheard = true }
+        if let s = session { sendHideState(s) }
+    }
+
+    /// Where hiding stands, at the start of every session and after every change. A lock because
+    /// someone was at the Mac is told to the first phone that hears this after it.
+    private func sendHideState(_ s: Session) {
+        var m: [String: Any] = ["t": "hide_state", "on": hidden, "available": hider.unavailable == nil]
+        if lockedUnheard {
+            m["locked"] = "input"
+            lockedUnheard = false
+            log("hide locked_told session=\(s.id)")
+        }
+        s.control.send(m)
     }
 
     private func reconfigure(_ s: Session, _ m: [String: Any]) {

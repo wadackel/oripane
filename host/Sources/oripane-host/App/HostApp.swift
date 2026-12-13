@@ -21,6 +21,9 @@ final class HostApp: NSObject, NSApplicationDelegate {
     let pairing = PairingGate()
     private lazy var dialog = PairingDialog(gate: pairing)
     private var host: StreamHost?
+    /// Made at launch, before the host, so a hidden screen left by a crash locks even while the
+    /// host waits for Screen Recording.
+    private(set) var hider: ScreenHider!
     private var menu: StatusMenu!
     private var setup: SetupWindowController?
     let setupModel = SetupModel()
@@ -65,6 +68,7 @@ final class HostApp: NSObject, NSApplicationDelegate {
         setupModel.pairingRemaining = { [weak self] in self?.pairing.remaining }
         setupModel.openPairing = { [weak self] in self?.pairing.open(by: "setup") }
         setupModel.stopPairing = { [weak self] in self?.stopPairing() }
+        hider = ScreenHider(fake: HideScreen.fake(environment: ProcessInfo.processInfo.environment, testSource: options.source == "test"))
         menu = StatusMenu(app: self)
         pairing.onChange = { [weak self] in
             guard let self else { return }
@@ -125,7 +129,7 @@ final class HostApp: NSObject, NSApplicationDelegate {
 
     private func startHost() {
         do {
-            let h = try StreamHost(options: options, store: store)
+            let h = try StreamHost(options: options, store: store, hider: hider)
             h.approver = dialog
             h.onStatus = { [weak self] s in DispatchQueue.main.async { self?.setStatus(s) } }
             host = h
@@ -151,6 +155,9 @@ final class HostApp: NSObject, NSApplicationDelegate {
     }
 
     func openPairing() { pairing.open(by: "menu") }
+
+    /// After a few seconds, so the click that closes the menu is not someone at the Mac.
+    func hideScreen() { hider.hide(by: "menu", after: HideScreen.menuDelay) }
 
     func stopPairing() { pairing.close(reason: "stopped") }
 
@@ -222,8 +229,9 @@ final class HostApp: NSObject, NSApplicationDelegate {
             NSApp.reply(toApplicationShouldTerminate: true)
         }
         host.shutdown { DispatchQueue.main.async { reply() } }
-        // A stuck release must not hold up logout or restart.
-        DispatchQueue.main.asyncAfter(deadline: .now() + 5) {
+        // A stuck release must not hold up logout or restart. A hidden screen first waits for its
+        // lock to take, which the release must not pay for.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5 + HideScreen.lockConfirmTimeout + HideScreen.lockGrace) {
             if !replied { log("host stop_timeout") }
             reply()
         }

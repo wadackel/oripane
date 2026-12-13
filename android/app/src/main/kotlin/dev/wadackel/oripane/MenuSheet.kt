@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -40,6 +41,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -71,6 +73,8 @@ class MenuModel(
     /** The `mode` of the last `stream`: the value on the Display mode row and the mode ticked on its page. */
     val streamMode: String,
     val zoomed: Boolean,
+    /** Whether the Mac's screen is hidden; null hides the row, for a Mac that cannot. */
+    val hide: HideState?,
     val settings: Settings,
     val onBack: () -> Unit,
     /** The sheet went away by itself: a tap outside it or a swipe down. */
@@ -85,6 +89,7 @@ class MenuModel(
     val onDisplayPage: () -> Unit,
     val onMac: (MacAction) -> Unit,
     val onCopyToPhone: () -> Unit,
+    val onHide: (Boolean) -> Unit,
     val onDisconnect: () -> Unit,
     val onSetting: (Settings, String) -> Unit,
 )
@@ -159,20 +164,25 @@ private fun MenuRow(
     enabled: Boolean = true,
     value: String? = null,
     opensPage: Boolean = false,
+    /** A switch at the row's end, which the whole row toggles. */
+    checked: Boolean? = null,
     onClick: () -> Unit,
 ) {
     val fade = if (enabled) 1f else 0.38f
-    LabelValueRow(Modifier.fillMaxWidth().rowDivider(!first).heightIn(min = Sizes.menuRow).clip(RoundedCornerShape(Radius.inner)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = Space.s)) {
+    val press = if (checked != null) Modifier.toggleable(checked, enabled = enabled, role = Role.Switch) { onClick() } else Modifier.clickable(enabled = enabled, onClick = onClick)
+    LabelValueRow(Modifier.fillMaxWidth().rowDivider(!first).heightIn(min = Sizes.menuRow).clip(RoundedCornerShape(Radius.inner)).then(press).padding(horizontal = Space.s)) {
         RowIcon(icon, Palette.icon.copy(alpha = fade))
         Text(text, style = Type.label, color = Palette.text.copy(alpha = fade), modifier = Modifier.rowLabel(widestWord(text, Type.label)))
         if (value != null) Text(value, style = Type.value, color = Palette.textMuted.copy(alpha = fade), modifier = Modifier.rowValue())
         if (opensPage) Chevron(Palette.textFaint.copy(alpha = fade))
+        if (checked != null) SwitchMark(checked, Modifier.alpha(fade))
     }
 }
 
 /**
  * The menu: the Mac on the head with the way out of it, then two surfaces. The first holds what acts
- * now (the keyboard, the zoom, the Mac's own controls); the second opens what changes the session.
+ * now (the keyboard, the zoom, the Mac's own controls, hiding the Mac's screen); the second opens what
+ * changes the session.
  */
 @Composable
 private fun MenuItems(m: MenuModel, closeThen: (() -> Unit) -> Unit) {
@@ -193,6 +203,8 @@ private fun MenuItems(m: MenuModel, closeThen: (() -> Unit) -> Unit) {
         MenuRow(R.drawable.ic_keyboard, "Show keyboard", first = true, enabled = !m.reconnecting) { closeThen(m.onKeyboard) }
         if (m.zoomed) MenuRow(R.drawable.ic_zoom, "Reset zoom", first = false) { closeThen(m.onResetZoom) }
         MenuRow(R.drawable.ic_mac, MAC_CONTROLS, first = false, enabled = !m.reconnecting, opensPage = true, onClick = m.onMacPage)
+        // Stays open: the switch turns once the Mac says it has.
+        m.hide?.let { h -> MenuRow(R.drawable.ic_hide_screen, HIDE_SCREEN, first = false, enabled = !m.reconnecting && h.available, checked = h.on) { m.onHide(!h.on) } }
     }
     MenuGroup {
         val test = m.streamMode == "test"
@@ -208,6 +220,9 @@ private fun MenuItems(m: MenuModel, closeThen: (() -> Unit) -> Unit) {
         MenuRow(R.drawable.ic_settings, "Live settings", first = false, opensPage = true, onClick = m.onSettingsPage)
     }
 }
+
+/** The switch that hides the Mac's screen behind a notice while the phone uses it. */
+const val HIDE_SCREEN = "Hide the Mac's screen"
 
 /** The page of the Mac's own controls: Mission Control, spaces, apps, media and the rest of [macMenuSections]. */
 const val MAC_CONTROLS = "Mac controls"

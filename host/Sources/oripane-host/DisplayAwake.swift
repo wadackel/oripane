@@ -8,9 +8,14 @@ import IOKit.pwr_mgt
 final class DisplayAwake {
     /// Shown by `pmset -g assertions` beside the process.
     private let name: String
+    /// Names it in the log, beside the other one the host may hold.
+    private let reason: String
     private var assertion: IOPMAssertionID?
 
-    init(name: String) { self.name = name }
+    init(name: String, reason: String) {
+        self.name = name
+        self.reason = reason
+    }
 
     func hold() {
         guard assertion == nil else { return }
@@ -21,17 +26,17 @@ final class DisplayAwake {
             name as CFString,
             &id)
         guard result == kIOReturnSuccess else {
-            log("power display_awake_failed code=\(result)")
+            log("power display_awake_failed reason=\(reason) code=\(result)")
             return
         }
         assertion = id
-        log("power display_awake=on")
+        log("power display_awake=on reason=\(reason)")
     }
 
     func release() {
         guard let id = assertion else { return }
         IOPMAssertionRelease(id)
         assertion = nil
-        log("power display_awake=off")
+        log("power display_awake=off reason=\(reason)")
     }
 }

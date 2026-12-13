@@ -31,6 +31,9 @@ final class ScreenSource: NSObject, FrameSource, SCStreamOutput, SCStreamDelegat
     private let height: Int
     private let fps: Int
     private var stream: SCStream?
+    /// Read by `exclude` from `CaptureExclusion`'s task: guarded by `running`.
+    private var target: SCDisplay?
+    private let running = NSLock()
     private let queue = DispatchQueue(label: "oripane.capture", qos: .userInteractive)
 
     init(displayID: CGDirectDisplayID, width: Int, height: Int, fps: Int) {
@@ -58,16 +61,50 @@ final class ScreenSource: NSObject, FrameSource, SCStreamOutput, SCStreamDelegat
         config.queueDepth = 3
         config.showsCursor = true
         config.scalesToFit = true
-        let s = SCStream(filter: SCContentFilter(display: target, excludingWindows: []), configuration: config, delegate: self)
-        try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
-        try await s.startCapture()
-        stream = s
+        // Registered before the filter is built: a notice shown in between is applied once started.
+        CaptureExclusion.add(self)
+        let excluded = CaptureExclusion.windows
+        let s: SCStream
+        do {
+            s = SCStream(filter: try await Self.filter(target, excluding: excluded), configuration: config, delegate: self)
+            try s.addStreamOutput(self, type: .screen, sampleHandlerQueue: queue)
+            try await s.startCapture()
+        } catch {
+            CaptureExclusion.remove(self)
+            throw error
+        }
+        running.withLock {
+            stream = s
+            self.target = target
+        }
         log("capture started display=\(displayID) size=\(width)x\(height) fps=\(fps)")
+        if CaptureExclusion.windows != excluded { await CaptureExclusion.refresh(self) }
+    }
+
+    /// The display without the windows `ids` names.
+    private static func filter(_ display: SCDisplay, excluding ids: Set<CGWindowID>) async throws -> SCContentFilter {
+        guard !ids.isEmpty else { return SCContentFilter(display: display, excludingWindows: []) }
+        let content = try await SCShareableContent.excludingDesktopWindows(false, onScreenWindowsOnly: false)
+        return SCContentFilter(display: display, excludingWindows: content.windows.filter { ids.contains($0.windowID) })
+    }
+
+    /// Leaves the windows `ids` out of the stream from now on.
+    func exclude(_ ids: Set<CGWindowID>) async {
+        guard let (s, target) = running.withLock({ stream.flatMap { s in self.target.map { (s, $0) } } }) else { return }
+        do {
+            try await s.updateContentFilter(try await Self.filter(target, excluding: ids))
+            log("capture excluded display=\(displayID) windows=\(ids.count)")
+        } catch {
+            log("capture exclude_failed display=\(displayID) error=\(error.localizedDescription)")
+        }
     }
 
     func stop() async {
-        guard let s = stream else { return }
-        stream = nil
+        CaptureExclusion.remove(self)
+        guard let s = running.withLock({ () -> SCStream? in
+            defer { stream = nil }
+            return stream
+        }) else { return }
         try? await s.stopCapture()
         log("capture stopped display=\(displayID)")
     }
@@ -93,6 +130,53 @@ final class ScreenSource: NSObject, FrameSource, SCStreamOutput, SCStreamDelegat
     func stream(_ stream: SCStream, didStopWithError error: Error) {
         log("capture stopped_with_error error=\(error.localizedDescription)")
         onFailure?("capture_stopped")
+    }
+}
+
+/// Windows no capture may show: the notice that hides the Mac's screen. In Mirror and Match the
+/// captured display is the one the notice covers, and the phone must still see the desktop under
+/// it. Every `ScreenSource` leaves them out from its start and hears of each change. Any thread.
+enum CaptureExclusion {
+    private static let lock = NSLock()
+    private static var ids: Set<CGWindowID> = []
+    private static var sources: [ObjectIdentifier: ScreenSource] = [:]
+
+    static var windows: Set<CGWindowID> { lock.lock(); defer { lock.unlock() }; return ids }
+
+    static func add(_ s: ScreenSource) { lock.lock(); sources[ObjectIdentifier(s)] = s; lock.unlock() }
+    static func remove(_ s: ScreenSource) { lock.lock(); sources[ObjectIdentifier(s)] = nil; lock.unlock() }
+
+    /// The updates run one after another, each with the windows of its moment: two filters
+    /// updated at once could finish in either order and leave the older set in place.
+    private static var tail: Task<Void, Never>?
+
+    /// Replaces the windows left out, and calls `done` once every running capture leaves them out.
+    static func set(_ windows: Set<CGWindowID>, done: @escaping () -> Void) {
+        lock.lock()
+        ids = windows
+        let previous = tail
+        let next = Task {
+            await previous?.value
+            for s in currentSources() { await s.exclude(Self.windows) }
+            done()
+        }
+        tail = next
+        lock.unlock()
+    }
+
+    /// Brings one capture up to date. Not queued behind the other updates: a filter update that
+    /// never answers would then hold up the start of every capture after it.
+    static func refresh(_ source: ScreenSource) async {
+        for _ in 0..<3 {
+            let now = windows
+            await source.exclude(now)
+            if windows == now { return }
+        }
+    }
+
+    private static func currentSources() -> [ScreenSource] {
+        lock.lock(); defer { lock.unlock() }
+        return Array(sources.values)
     }
 }
 

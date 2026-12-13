@@ -83,8 +83,10 @@ case "run":
     }
     let options = o
     runApplication {
+        // Before the host: a hidden screen left by a crash locks even if the host cannot start.
+        let hider = ScreenHider(fake: HideScreen.fake(environment: ProcessInfo.processInfo.environment, testSource: options.source == "test"))
         let host: StreamHost
-        do { host = try StreamHost(options: options) } catch {
+        do { host = try StreamHost(options: options, hider: hider) } catch {
             log("host failed reason=\(logReason(error))")
             exit(1)
         }

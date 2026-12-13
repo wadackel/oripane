@@ -357,6 +357,8 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
 
     override fun onWarning(awdl: Boolean) = streamUi.onAwdlWarning(awdl)
 
+    override fun onHideState(state: HideState, lockedAtMac: Boolean) = streamUi.onHideState(state, lockedAtMac)
+
     override fun onClipboard(reply: ClipboardReply) {
         if (reply is ClipboardReply.Text) getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Oripane", reply.text))
         streamUi.showClipboard(reply)
@@ -1007,6 +1009,15 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                     ClipboardToast(reply, Modifier.align(Alignment.BottomCenter))
                 }
             }
+            streamUi.lockedToast?.let { at ->
+                LaunchedEffect(at) {
+                    delay(LOCKED_TOAST_MS)
+                    streamUi.clearToast()
+                }
+                Box(videoArea(fold)) {
+                    LockedToast(Modifier.align(Alignment.BottomCenter))
+                }
+            }
             if (active && streamUi.lockQuestion) {
                 ConfirmDialog(
                     title = LockConfirm.TITLE,
@@ -1033,6 +1044,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                         reconnecting = reconnecting,
                         streamMode = streamUi.streamMode,
                         zoomed = viewport.zoom > 1f,
+                        hide = streamUi.hide,
                         settings = settings,
                         onBack = { streamUi.setMenu(onBack(streamUi.menu), "back") },
                         onDismissed = { streamUi.setMenu(MenuState.CLOSED, "outside") },
@@ -1045,6 +1057,10 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                         onDisplayPage = { streamUi.setMenu(MenuState.DISPLAY, "item") },
                         onMac = { sendMac(it, "menu") },
                         onCopyToPhone = { copyToPhone("menu") },
+                        onHide = { on ->
+                            log("input hide on=$on")
+                            client?.sendHide(on)
+                        },
                         onDisconnect = {
                             disconnect()
                             this@MainActivity.state = null

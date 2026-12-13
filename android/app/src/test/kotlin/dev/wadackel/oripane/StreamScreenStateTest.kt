@@ -206,6 +206,26 @@ class StreamScreenStateTest {
     }
 
     @Test
+    fun theMacsHideStateIsKeptForTheMenuUntilTheNextConnection() {
+        assertThat(state.hide).isNull()
+        state.onHideState(HideState(on = true, available = true), lockedAtMac = false)
+        assertThat(state.hide).isEqualTo(HideState(on = true, available = true))
+        assertThat(state.lockedToast).isNull()
+        state.newConnection()
+        assertThat(state.hide).isNull()
+    }
+
+    @Test
+    fun aLockAtTheMacTakesTheToastsPlace() {
+        state.showClipboard(ClipboardReply.Text("https://example.com"))
+        state.onHideState(HideState(on = false, available = true), lockedAtMac = true)
+        assertThat(state.clipboardToast).isNull()
+        assertThat(state.lockedToast).isNotNull()
+        state.clearToast()
+        assertThat(state.lockedToast).isNull()
+    }
+
+    @Test
     fun theLockQuestionRemembersWhereItWasAskedFrom() {
         state.askLock("gesture")
         assertThat(state.lockQuestion).isTrue()
