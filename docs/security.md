@@ -118,6 +118,14 @@ packet's header is authenticated with it. The details are in [`protocol.md`](pro
 - **Before `auth_ok` the control channel is plain JSON.** It carries the pairing messages, the
   phone's client id and name, the proofs and the public keys of the key exchange; none of them
   reveals a key.
+- **A connection that has not authenticated is held briefly.** It has 10 seconds to finish the
+  handshake, not counting the time a pairing question waits for the person at the Mac; its messages
+  may be at most 4 KiB, against 1 MiB after authentication; and the host takes at most 8 such
+  connections at once and closes any more as they arrive. Each of these logs one line
+  (`control handshake_timeout`, `control frame_too_large`, `control connection_refused`). The
+  limits bound what a stranger can make the host hold, not who gets in: anyone who reaches the port
+  can keep the 8 places full, and a paired phone cannot connect while they do. The exact rules are
+  in [`protocol.md`](protocol.md#control-framing).
 
 ## What a paired phone can do
 

@@ -6,6 +6,7 @@ public enum WireError: Error, Equatable {
     case badType(UInt8)
     case authentication
     case malformed(String)
+    case frameTooLarge(Int)
 }
 
 public struct ByteWriter {

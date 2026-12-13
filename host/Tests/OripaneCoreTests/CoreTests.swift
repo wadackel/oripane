@@ -204,6 +204,21 @@ import Testing
         #expect(try fb.next() == nil)
     }
 
+    @Test func aFrameOverTheLimitIsRefusedFromItsLengthAlone() throws {
+        var fb = FrameBuffer()
+        let big = FrameBuffer.frame(Data(count: FrameBuffer.maxHandshakeFrame + 1))
+        fb.append(big.prefix(4))
+        #expect(throws: WireError.frameTooLarge(FrameBuffer.maxHandshakeFrame + 1)) {
+            try fb.next(maxLength: FrameBuffer.maxHandshakeFrame)
+        }
+        var later = FrameBuffer()
+        later.append(big)
+        #expect(try later.next()?.count == FrameBuffer.maxHandshakeFrame + 1)
+        var exact = FrameBuffer()
+        exact.append(FrameBuffer.frame(Data(count: FrameBuffer.maxHandshakeFrame)))
+        #expect(try exact.next(maxLength: FrameBuffer.maxHandshakeFrame)?.count == FrameBuffer.maxHandshakeFrame)
+    }
+
     @Test func inputAndFeedbackRoundTrip() throws {
         let events = [SequencedInput(seq: 1, event: .pointer(action: .drag, x: 0.1, y: 0.9)), SequencedInput(seq: 2, event: .scroll(dx: 1, dy: -2))]
         #expect(try InputPacket.decode(InputPacket.encode(events)) == events)
