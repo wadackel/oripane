@@ -12,9 +12,9 @@ class StreamUiTest {
     }
 
     @Test
-    fun theMacPageListsEveryActionOnce() {
-        val shown = macMenuSections.flatMap { it.rows }.flatMap { it.actions }
-        assertThat(shown).containsExactlyElementsIn(MacAction.entries)
+    fun theMacPageListsEveryActionOnceAndCopyToPhone() {
+        val shown = macMenuSections.flatMap { it.rows }.flatMap { it.items }
+        assertThat(shown).containsExactlyElementsIn(RadialItem.entries.filter { it.send is RadialSend.Mac } + RadialItem.COPY_TO_PHONE)
         assertThat(shown).containsNoDuplicates()
         assertThat(macMenuSections.map { it.title }).containsExactly("Screen", "Apps", "Media", "Other").inOrder()
     }

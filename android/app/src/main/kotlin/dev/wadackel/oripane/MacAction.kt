@@ -30,39 +30,3 @@ enum class MacAction(val key: String, val label: String, val keepsMenu: Boolean 
         fun of(key: String?) = entries.firstOrNull { it.key == key }
     }
 }
-
-/** A row of the Mac page: one action under its own name, or a few side by side after [label]. */
-data class MacRow(val label: String?, val actions: List<MacAction>) {
-    init {
-        require(actions.size == 1 || label != null) { "a row of several actions needs a label" }
-    }
-}
-
-data class MacSection(val title: String, val rows: List<MacRow>)
-
-private fun one(a: MacAction) = MacRow(null, listOf(a))
-
-/** The Mac page: every [MacAction] once, grouped, with the pairs pressed together on one row. */
-val macMenuSections = listOf(
-    MacSection(
-        "Screen",
-        listOf(
-            one(MacAction.MISSION_CONTROL),
-            one(MacAction.APP_EXPOSE),
-            MacRow("Space", listOf(MacAction.SPACE_LEFT, MacAction.SPACE_RIGHT)),
-            one(MacAction.SHOW_DESKTOP),
-            one(MacAction.APPS),
-        ),
-    ),
-    MacSection("Apps", listOf(one(MacAction.LAUNCHER), one(MacAction.PREVIOUS_APP), one(MacAction.SCREENSHOT))),
-    MacSection(
-        "Media",
-        listOf(
-            MacRow("Volume", listOf(MacAction.VOLUME_DOWN, MacAction.VOLUME_UP)),
-            MacRow("Brightness", listOf(MacAction.BRIGHTNESS_DOWN, MacAction.BRIGHTNESS_UP)),
-            one(MacAction.MUTE),
-            MacRow("Music", listOf(MacAction.PREVIOUS_TRACK, MacAction.PLAY_PAUSE, MacAction.NEXT_TRACK)),
-        ),
-    ),
-    MacSection("Other", listOf(one(MacAction.LOCK_SCREEN))),
-)

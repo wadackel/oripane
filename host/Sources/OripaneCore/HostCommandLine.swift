@@ -47,6 +47,8 @@ public enum HostCommandLine {
       ORIPANE_FAKE_AWDL=1|0            report AWDL as on (1) or off (0) whatever awdl0 says
       ORIPANE_FAKE_VERSION=<n>         claim protocol version <n>, so every phone of another version
                                        is refused with version_mismatch
+      ORIPANE_PASTEBOARD=<name>        answer Copy to phone from the pasteboard <name> instead of the
+                                       Mac's clipboard (with --source test, oripane-test unless set)
     """
 
     public static let displayCheckSteps = ["create", "stream", "resize", "recreate", "match"]

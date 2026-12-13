@@ -30,6 +30,7 @@ class ConnectionController(
         fun onStream(stream: ClientState.Streaming)
         fun onStats(stats: Stats)
         fun onWarning(awdl: Boolean)
+        fun onClipboard(reply: ClipboardReply)
         fun onDataSaver(active: Boolean)
     }
 
@@ -360,6 +361,7 @@ class ConnectionController(
             override fun onStream(stream: ClientState.Streaming) = post(cl) { ui.onStream(stream) }
             override fun onStats(stats: Stats) = post(cl) { ui.onStats(stats) }
             override fun onWarning(awdl: Boolean) = post(cl) { ui.onWarning(awdl) }
+            override fun onClipboard(reply: ClipboardReply) = post(cl) { ui.onClipboard(reply) }
             override fun onAuthenticated(pairing: Pairing, hostId: String, name: String, tailnet: List<String>, addr: String) =
                 post(cl) { remember(pairing, hostId, name, tailnet, addr) }
         }, controlPort = controlPort, mediaPort = controlPort + 1)

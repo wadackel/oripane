@@ -1,6 +1,6 @@
 /**
  * What the stream screen shows over the video, for one activity: the menu sheet, the radial menu
- * with its toast and the Lock screen question, the status corner's details, the AWDL banner, the
+ * with its toast and the Lock screen question, the toast of what Copy to phone brought, the status corner's details, the AWDL banner, the
  * key row and the scroll bands' touch and tint. Main thread only. MainActivity keeps the views, the touch
  * wiring, the viewport and everything sent to the Mac.
  */
@@ -40,6 +40,9 @@ class StreamScreenState(private val log: (String) -> Unit) {
         private set
     /** The entry the radial menu last sent, with a count, so the same entry twice shows twice. */
     var radialToast by mutableStateOf<Pair<RadialEntry, Int>?>(null)
+        private set
+    /** What Copy to phone last brought, counted as [radialToast]; it shows in the same place, so one of the two at a time. */
+    var clipboardToast by mutableStateOf<Pair<ClipboardReply, Int>?>(null)
         private set
     /** Lock screen was picked on the radial menu: the stream screen asks before sending it. */
     var lockQuestion by mutableStateOf(false)
@@ -203,11 +206,18 @@ class StreamScreenState(private val log: (String) -> Unit) {
     }
 
     fun showToast(entry: RadialEntry) {
+        clipboardToast = null
         radialToast = entry to ++toastCount
+    }
+
+    fun showClipboard(reply: ClipboardReply) {
+        radialToast = null
+        clipboardToast = reply to ++toastCount
     }
 
     fun clearToast() {
         radialToast = null
+        clipboardToast = null
     }
 
     // MARK: Lock screen question

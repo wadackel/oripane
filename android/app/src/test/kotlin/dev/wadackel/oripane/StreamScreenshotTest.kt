@@ -274,6 +274,19 @@ class StreamScreenshotTest(private val size: FoldSize) {
         shot("radial_toast")
     }
 
+    @Test
+    fun clipboardToastCopied() {
+        val url = "https://github.com/wadackel/oripane/pull/1234/files#diff-0123456789abcdef"
+        compose.setContent { StreamFrame { ClipboardToast(ClipboardReply.Text(url), Modifier.align(Alignment.BottomCenter)) } }
+        shot("clipboard_toast_copied")
+    }
+
+    @Test
+    fun clipboardToastRefused() {
+        compose.setContent { StreamFrame { ClipboardToast(ClipboardReply.Refused("concealed"), Modifier.align(Alignment.BottomCenter)) } }
+        shot("clipboard_toast_refused")
+    }
+
     private fun menu(
         page: MenuState,
         reconnecting: Boolean = false,
@@ -301,6 +314,7 @@ class StreamScreenshotTest(private val size: FoldSize) {
             onMacPage = {},
             onDisplayPage = {},
             onMac = {},
+            onCopyToPhone = {},
             onDisconnect = {},
             onSetting = { _, _ -> },
         )

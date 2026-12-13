@@ -84,6 +84,7 @@ class MenuModel(
     val onMacPage: () -> Unit,
     val onDisplayPage: () -> Unit,
     val onMac: (MacAction) -> Unit,
+    val onCopyToPhone: () -> Unit,
     val onDisconnect: () -> Unit,
     val onSetting: (Settings, String) -> Unit,
 )
@@ -258,19 +259,24 @@ private fun DisplayModeItems(m: MenuModel, closeThen: (() -> Unit) -> Unit) {
 }
 
 /**
- * The Mac actions in [macMenuSections]. An action that changes the screen closes the sheet first,
- * or the sheet would hide what it opened; a volume or track key keeps it open for the next press.
- * Locking asks first, with the [LockConfirm] the radial menu asks too: unlocking takes the Mac's password.
+ * The items in [macMenuSections]. An action that changes the screen closes the sheet first, or the
+ * sheet would hide what it opened; a volume or track key keeps it open for the next press. Locking
+ * asks first, with the [LockConfirm] the radial menu asks too: unlocking takes the Mac's password.
+ * Copy to phone closes it too, so that the note of what came back shows.
  */
 @Composable
 private fun MacItems(m: MenuModel, closeThen: (() -> Unit) -> Unit) {
     var confirmLock by remember { mutableStateOf(false) }
     val enabled = !m.reconnecting
     val color = Palette.text.copy(alpha = if (enabled) 1f else 0.38f)
-    fun press(a: MacAction) = when {
-        a == MacAction.LOCK_SCREEN -> confirmLock = true
-        a.keepsMenu -> m.onMac(a)
-        else -> closeThen { m.onMac(a) }
+    fun press(item: RadialItem) {
+        val a = (item.send as? RadialSend.Mac)?.action
+        when {
+            a == null -> closeThen(m.onCopyToPhone)
+            a == MacAction.LOCK_SCREEN -> confirmLock = true
+            a.keepsMenu -> m.onMac(a)
+            else -> closeThen { m.onMac(a) }
+        }
     }
     SheetPageTitle(MAC_CONTROLS)
     macMenuSections.forEach { section ->
@@ -282,7 +288,7 @@ private fun MacItems(m: MenuModel, closeThen: (() -> Unit) -> Unit) {
         )
         MenuGroupColumn {
             section.rows.forEachIndexed { i, row ->
-                val single = row.actions.singleOrNull()
+                val single = row.items.singleOrNull()
                 if (single != null) {
                     Row(
                         Modifier.fillMaxWidth().rowDivider(i > 0).height(Sizes.menuRow).clip(RoundedCornerShape(Radius.inner)).clickable(enabled = enabled) { press(single) }.padding(horizontal = Space.s),
@@ -293,7 +299,7 @@ private fun MacItems(m: MenuModel, closeThen: (() -> Unit) -> Unit) {
                 } else {
                     Row(Modifier.fillMaxWidth().rowDivider(i > 0).height(Sizes.menuRow).padding(start = Space.s, end = 4.dp), verticalAlignment = Alignment.CenterVertically) {
                         Text(row.label.orEmpty(), style = Type.label, color = color, modifier = Modifier.weight(1f))
-                        row.actions.forEach { a ->
+                        row.items.forEach { a ->
                             Box(
                                 Modifier.size(44.dp).clip(CircleShape).clickable(enabled = enabled, role = Role.Button) { press(a) }.semantics { contentDescription = a.label },
                                 contentAlignment = Alignment.Center,
@@ -328,15 +334,15 @@ object LockConfirm {
 }
 
 /** What a button on a shared row shows; its name is read out instead. */
-private fun macGlyph(a: MacAction) = when (a) {
-    MacAction.SPACE_LEFT -> "←"
-    MacAction.SPACE_RIGHT -> "→"
-    MacAction.VOLUME_DOWN, MacAction.BRIGHTNESS_DOWN -> "−"
-    MacAction.VOLUME_UP, MacAction.BRIGHTNESS_UP -> "+"
-    MacAction.PREVIOUS_TRACK -> "⏮"
-    MacAction.PLAY_PAUSE -> "⏯"
-    MacAction.NEXT_TRACK -> "⏭"
-    else -> a.label
+private fun macGlyph(item: RadialItem) = when (item) {
+    RadialItem.SPACE_LEFT -> "←"
+    RadialItem.SPACE_RIGHT -> "→"
+    RadialItem.VOLUME_DOWN, RadialItem.BRIGHTNESS_DOWN -> "−"
+    RadialItem.VOLUME_UP, RadialItem.BRIGHTNESS_UP -> "+"
+    RadialItem.PREVIOUS_TRACK -> "⏮"
+    RadialItem.PLAY_PAUSE -> "⏯"
+    RadialItem.NEXT_TRACK -> "⏭"
+    else -> item.label
 }
 
 /** A surface of rows inside a sheet page, without the menu's top gap. */

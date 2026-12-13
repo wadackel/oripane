@@ -859,3 +859,66 @@ import Testing
         #expect(Pacing.pauseUs(packets: 124, spreadUs: 0) == 0)
     }
 }
+
+@Suite struct ClipboardTests {
+    let text = ["public.utf8-plain-text"]
+
+    @Test func plainTextGoesAsItIs() {
+        #expect(Clipboard.reply(types: text) { "https://example.com/a b\n" } == .text("https://example.com/a b\n"))
+    }
+
+    @Test func concealedTextIsRefusedWithoutBeingRead() {
+        var read = false
+        let reply = Clipboard.reply(types: text + [Clipboard.concealedType]) { read = true; return "hunter2" }
+        #expect(reply == .refused(.concealed))
+        #expect(!read)
+    }
+
+    @Test func imagesAndFilesAreNotText() {
+        #expect(Clipboard.reply(types: ["public.png"]) { nil } == .refused(.notText))
+        // Finder puts a copied file's name beside its URL.
+        #expect(Clipboard.reply(types: ["public.file-url"] + text) { "Report.pdf" } == .refused(.notText))
+    }
+
+    @Test func textThatReadsAsNothingIsNotCalledAnImage() {
+        #expect(Clipboard.reply(types: text) { nil } == .refused(.denied))
+    }
+
+    @Test func anEmptyClipboardSaysSo() {
+        #expect(Clipboard.reply(types: []) { nil } == .refused(.empty))
+        #expect(Clipboard.reply(types: text) { "" } == .refused(.empty))
+    }
+
+    @Test func textOverTheLimitIsRefusedRatherThanCut() {
+        let limit = String(repeating: "a", count: Clipboard.maxBytes)
+        #expect(Clipboard.reply(types: text) { limit } == .text(limit))
+        #expect(Clipboard.reply(types: text) { limit + "a" } == .refused(.tooLarge))
+        // Counted in UTF-8 bytes, not characters: "あ" is three.
+        #expect(Clipboard.reply(types: text) { String(repeating: "あ", count: Clipboard.maxBytes / 3 + 1) } == .refused(.tooLarge))
+    }
+
+    @Test func theLargestTextStillFitsTheControlFrameOnceEscaped() {
+        // Every byte a control character: JSON writes each as six. The seal adds a 16-byte tag.
+        let worst = String(repeating: "\u{01}", count: Clipboard.maxBytes)
+        #expect(Json.encode(ClipboardReply.text(worst).message).count + 16 <= FrameBuffer.maxFrame)
+    }
+
+    @Test func theMessageCarriesTheTextOrTheReasonAndTheLogNeither() {
+        #expect(ClipboardReply.text("secret").message["text"] as? String == "secret")
+        #expect(ClipboardReply.refused(.tooLarge).message["refused"] as? String == "too_large")
+        #expect(ClipboardReply.text("secret").logFields == "reply=text bytes=6")
+        #expect(!ClipboardReply.text("secret").logFields.contains("secret"))
+    }
+
+    @Test func aTestHostNeverReadsTheMacsClipboard() {
+        #expect(Clipboard.pasteboardName(environment: [:], testSource: false) == nil)
+        #expect(Clipboard.pasteboardName(environment: [:], testSource: true) == "oripane-test")
+        #expect(Clipboard.pasteboardName(environment: ["ORIPANE_PASTEBOARD": "x"], testSource: false) == "x")
+    }
+
+    @Test func theWaitReadsOnceTheCopyLandsOrAfterTheLimit() {
+        #expect(ClipboardWait.next(changed: false, elapsedMs: 0) == .poll(afterMs: ClipboardWait.stepMs))
+        #expect(ClipboardWait.next(changed: true, elapsedMs: 75) == .read(afterMs: ClipboardWait.settleMs))
+        #expect(ClipboardWait.next(changed: false, elapsedMs: ClipboardWait.limitMs) == .read(afterMs: 0))
+    }
+}

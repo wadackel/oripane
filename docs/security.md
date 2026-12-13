@@ -154,6 +154,17 @@ keyboard:
 - **Run the Mac actions by name**: Mission Control, App Exposé, Spaces, Show desktop, Apps,
   Launcher, Screenshot, Lock screen, Previous app, volume, playback and brightness. The host knows
   this list and ignores any other name; the phone cannot name an app or a command to run.
+- **Read the text on the Mac's clipboard when it asks.** Copy to phone presses ⌘C on the Mac and
+  sends back the plain text the clipboard then holds: what was just selected, or, with nothing
+  selected, whatever was copied last, in any app. The host sends it only in answer to the phone's
+  request, never on its own, and never text a password manager marked as concealed
+  (`org.nspasteboard.ConcealedType`; text read up to 50 ms before the mark lands is thrown away and
+  read again, but a mark that comes later than that is too late), anything that is not plain text,
+  or more than 128 KiB. A password copied by an app that does not mark it is sent like any other
+  text. The phone writes to its own clipboard only in
+  answer to a request it made. A host streaming the test pattern (`--source test`), which may pair
+  without asking, reads a pasteboard of its own (`oripane-test`, or the one `ORIPANE_PASTEBOARD`
+  names), never the Mac's clipboard.
 - **Change the display**: add a virtual display (Extend and Match), and in Match rearrange the Mac's
   own screen until the session ends.
 - **Keep the Mac's display on.** For as long as a session lasts, the host keeps the display from
@@ -163,8 +174,10 @@ keyboard:
   replaces the first, which is told not to reconnect.
 
 Without the Accessibility permission, or with `--dry-run-input`, input is logged and never reaches
-the Mac. The protocol carries no files, clipboard or audio, but through the screen and the keyboard
-a paired phone can do anything the logged-in user can, such as open Terminal and run a command.
+the Mac; Copy to phone then presses no ⌘C, but still sends what the clipboard holds. The protocol
+carries no files or audio, and clipboard text only as above, but through the screen and the
+keyboard a paired phone can do anything the logged-in user can, such as open Terminal and run a
+command.
 
 ## Where the keys live
 
@@ -237,7 +250,8 @@ a secret or retrace what was done:
   sent or dropped. Two lines do name a key. The host logs the Android key code of a key it has no
   Mac key for (`input key_unmapped`) and drops the key: the numeric keypad of a physical keyboard
   is one, so digits typed on it reach the log one by one and never reach the Mac. The phone logs
-  the key code and modifiers of a custom shortcut sent from the radial menu or a gesture.
+  the key code and modifiers of a custom shortcut sent from the radial menu or a gesture. Copy to
+  phone logs, on both sides, the length of the text it sent or why it sent none, never the text.
 - **No pointer path.** Pointer moves and scrolls are counted in the periodic `stats` line rather
   than logged one by one; clicks log their click count, not where they landed. When input does not
   reach the Mac, with `--dry-run-input` or while the Accessibility permission is missing, the host

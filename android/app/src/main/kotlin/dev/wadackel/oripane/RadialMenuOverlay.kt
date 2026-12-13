@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -305,6 +306,14 @@ fun RadialMenuOverlay(state: RadialMenuState, tint: Color?, onPick: (Int) -> Uni
  */
 @Composable
 fun RadialToast(entry: RadialEntry, modifier: Modifier = Modifier) {
+    ToastPlate(mark = { RadialEntryMark(entry, 28.dp, Palette.onLead, null, iconSize = 16.dp) }, modifier = modifier) {
+        Text(entry.label, color = Palette.text, fontSize = 13.sp, lineHeight = lineFor(13.sp), fontWeight = FontWeight.SemiBold)
+    }
+}
+
+/** The toast's plate, fading in: [mark] in a white circle, then [content]. */
+@Composable
+internal fun ToastPlate(mark: @Composable () -> Unit, modifier: Modifier = Modifier, content: @Composable RowScope.() -> Unit) {
     var shown by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { shown = true }
     val fade by animateFloatAsState(if (shown) 1f else 0f, label = "toast")
@@ -314,9 +323,7 @@ fun RadialToast(entry: RadialEntry, modifier: Modifier = Modifier) {
         horizontalArrangement = Arrangement.spacedBy(10.dp),
     ) {
         // White as the plate's selected cell is: on the menu only the logo in the middle carries the brand.
-        Box(Modifier.size(28.dp).background(Palette.lead, CircleShape), contentAlignment = Alignment.Center) {
-            RadialEntryMark(entry, 28.dp, Palette.onLead, null, iconSize = 16.dp)
-        }
-        Text(entry.label, color = Palette.text, fontSize = 13.sp, lineHeight = lineFor(13.sp), fontWeight = FontWeight.SemiBold)
+        Box(Modifier.size(28.dp).background(Palette.lead, CircleShape), contentAlignment = Alignment.Center) { mark() }
+        content()
     }
 }

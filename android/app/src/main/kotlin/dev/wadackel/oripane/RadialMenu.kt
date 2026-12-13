@@ -7,7 +7,10 @@ import kotlin.math.atan2
 import kotlin.math.hypot
 import kotlin.math.roundToInt
 
-/** What a radial menu item does: most send something to the Mac; the keyboard and Fill screen stay on the phone. */
+/**
+ * What a radial menu item does: most send something to the Mac; the keyboard and Fill screen stay
+ * on the phone, and Copy to phone brings something back.
+ */
 sealed interface RadialSend {
     data class Mac(val action: MacAction) : RadialSend
 
@@ -22,6 +25,9 @@ sealed interface RadialSend {
 
     /** Fill screen, about where the long press began; nothing goes to the Mac. */
     data object FillScreen : RadialSend
+
+    /** ⌘C on the Mac, then the text the Mac's clipboard holds onto the phone's (`copy_to_phone`). */
+    data object CopyToPhone : RadialSend
 }
 
 /**
@@ -59,6 +65,8 @@ enum class RadialItem(val key: String, val label: String, val shortcut: String?,
     PREVIOUS_TRACK(MacAction.PREVIOUS_TRACK, null),
     BRIGHTNESS_UP(MacAction.BRIGHTNESS_UP, null),
     BRIGHTNESS_DOWN(MacAction.BRIGHTNESS_DOWN, null),
+    // No keys shown: its ⌘C is only the first half of what it does.
+    COPY_TO_PHONE("copyToPhone", "Copy to phone", null, RadialSend.CopyToPhone),
     ;
 
     constructor(key: String, label: String, code: Int, meta: Int) : this(key, label, keyCombo(code, meta), RadialSend.Key(code, meta))
@@ -107,6 +115,7 @@ enum class RadialIcon(val id: String, @DrawableRes val res: Int) {
     PREVIOUS_TRACK("previousTrack", R.drawable.ic_previous_track),
     BRIGHTNESS_UP("brightnessUp", R.drawable.ic_brightness_up),
     BRIGHTNESS_DOWN("brightnessDown", R.drawable.ic_brightness_down),
+    COPY_TO_PHONE("copyToPhone", R.drawable.ic_copy_to_phone),
     STAR("star", R.drawable.ic_star),
     BOOKMARK("bookmark", R.drawable.ic_bookmark),
     BOLT("bolt", R.drawable.ic_bolt),
