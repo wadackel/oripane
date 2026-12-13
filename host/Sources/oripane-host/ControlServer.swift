@@ -142,6 +142,11 @@ final class ControlConnection {
         return false
     }
 
+    private var isRefused: Bool {
+        if case .refused = state { return true }
+        return false
+    }
+
     func start() {
         log("control connection peer=\(peer)")
         nw.stateUpdateHandler = { [weak self] st in
@@ -172,10 +177,12 @@ final class ControlConnection {
     private func receive() {
         nw.receive(minimumIncompleteLength: 1, maximumLength: 65536) { [weak self] data, _, done, error in
             guard let self else { return }
-            if let data, !data.isEmpty {
+            // Behind a refusal nothing is buffered or measured: a frame over the limit there would
+            // close the connection before the refusal has gone out.
+            if let data, !data.isEmpty, !self.isRefused {
                 self.buffer.append(data)
                 do {
-                    while let frame = try self.buffer.next(maxLength: self.isAuthenticated ? FrameBuffer.maxFrame : FrameBuffer.maxHandshakeFrame) {
+                    while !self.isRefused, let frame = try self.buffer.next(maxLength: self.isAuthenticated ? FrameBuffer.maxFrame : FrameBuffer.maxHandshakeFrame) {
                         try self.handle(frame)
                     }
                 } catch let WireError.frameTooLarge(length) {
