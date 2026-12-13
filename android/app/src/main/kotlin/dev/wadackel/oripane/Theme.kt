@@ -84,7 +84,7 @@ object Sizes {
     /** A round grey secondary button: back, settings, details. */
     val secondary = 36.dp
     val rowMin = 52.dp
-    /** A menu row on the stream's sheet, one line each. */
+    /** A menu row on the stream's sheet, one line each at the default sizes. */
     val menuRow = 48.dp
 }
 

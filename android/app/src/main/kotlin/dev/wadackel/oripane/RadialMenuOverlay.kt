@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -40,11 +41,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.geometry.toRect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Outline
 import androidx.compose.ui.graphics.Paint
 import androidx.compose.ui.graphics.Shadow
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
@@ -62,21 +67,24 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlin.math.roundToInt
 
 /**
- * Places the content so that its ([alignX], [alignY]) share sits on the parent's point ([x], [y]),
- * kept [inset] inside the parent's sides, or centred across when it is too wide for that. It takes
- * the parent's whole area, so siblings each place themselves.
+ * Places the content so that its middle sits on the parent's [x], kept [inset] inside the parent's
+ * sides, and its top at [top] of its measured height. It takes the parent's whole area, so siblings
+ * each place themselves.
  */
-private fun Modifier.placedAt(x: Float, y: Float, alignX: Float = 0.5f, alignY: Float = 0.5f, inset: Dp = 0.dp) = layout { m, c ->
-    val p = m.measure(c.copy(minWidth = 0, minHeight = 0))
+private fun Modifier.placedAt(x: Float, inset: Dp = 0.dp, top: (height: Int) -> Float) = layout { m, c ->
+    // No wider than the room inside the insets, so a wide content wraps rather than reach the sides.
+    val p = m.measure(c.copy(minWidth = 0, minHeight = 0, maxWidth = (c.maxWidth - 2 * inset.roundToPx()).coerceIn(0, c.maxWidth)))
     val side = minOf(inset.roundToPx(), (c.maxWidth - p.width) / 2)
     layout(c.maxWidth, c.maxHeight) {
-        p.place((x - p.width * alignX).roundToInt().coerceIn(side, maxOf(side, c.maxWidth - p.width - side)), (y - p.height * alignY).roundToInt())
+        p.place((x - p.width * 0.5f).roundToInt().coerceIn(side, maxOf(side, c.maxWidth - p.width - side)), top(p.height).roundToInt())
     }
 }
 
@@ -143,7 +151,7 @@ fun RadialPlate(entries: List<RadialEntry?>, selected: Int?, center: Offset, sho
     }
     Box(
         Modifier
-            .placedAt(center.x, center.y)
+            .placedAt(center.x) { h -> center.y - h * 0.5f }
             .size(RadialSize.PLATE.dp)
             .graphicsLayer {
                 scaleX = 0.86f + 0.14f * show
@@ -203,8 +211,8 @@ fun RadialPlate(entries: List<RadialEntry?>, selected: Int?, center: Offset, sho
 
 /** A combination on key caps, a modifier on each and the key on the last, as [keycapsOf] splits it: on the white name tag. */
 @Composable
-private fun Keycaps(combo: String) {
-    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+private fun Keycaps(combo: String, modifier: Modifier = Modifier) {
+    Row(modifier, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
         keycapsOf(combo).forEach { key ->
             Box(
                 Modifier.height(24.dp).widthIn(min = 24.dp).background(KeyOnTag, CircleShape).padding(horizontal = 6.dp),
@@ -213,6 +221,18 @@ private fun Keycaps(combo: String) {
                 Text(key, color = Palette.onLead, fontSize = 12.sp, lineHeight = lineFor(12.sp), fontWeight = FontWeight.SemiBold)
             }
         }
+    }
+}
+
+/**
+ * The tag's outline: round ends while it is one line tall, as [CircleShape] draws them, and the
+ * corners of a one-line tag when large text makes it taller, where round ends would clip its keys.
+ */
+private object TagShape : Shape {
+    override fun createOutline(size: Size, layoutDirection: LayoutDirection, density: Density): Outline {
+        // Half the one-line tag's height in whole pixels, as its layout rounds it, so a one-line tag is drawn as before.
+        val r = minOf(size.minDimension, with(density) { 36.dp.roundToPx().toFloat() }) / 2
+        return Outline.Rounded(RoundRect(size.toRect(), CornerRadius(r)))
     }
 }
 
@@ -251,25 +271,26 @@ fun RadialMenuOverlay(state: RadialMenuState, tint: Color?, onPick: (Int) -> Uni
         val selected = state.selected?.let(state.entries::getOrNull)
         if (selected != null || state.sticky) {
             val edge = with(density) { (RadialSize.PLATE / 2 + 12).dp.toPx() }
-            val room = with(density) { (36 + 8).dp.toPx() }
+            val margin = with(density) { 8.dp.toPx() }
             val above = state.centerY - edge
-            val inset = RadialSize.EDGE.dp
-            val place = if (above >= room) {
-                Modifier.placedAt(center.x, above, alignY = 1f, inset = inset)
-            } else {
-                Modifier.placedAt(center.x, state.centerY + edge, alignY = 0f, inset = inset)
-            }
+            // Decided by the tag's measured height: large text can make it two or three lines tall.
+            val place = Modifier.placedAt(center.x, RadialSize.EDGE.dp) { h -> if (above - h >= margin) above - h else state.centerY + edge }
             // The selected item's name on a white tag, as white marks what is chosen everywhere on the stream.
-            val tag = if (selected != null) Modifier.plate(CircleShape, ground = Palette.lead) else Modifier.plate(CircleShape)
-            Row(
-                place.testTag(RADIAL_TAG_TAG).graphicsLayer { alpha = fade }.height(36.dp).then(tag).padding(start = 14.dp, end = if (selected?.combo?.takeIf { it != selected.label } != null) 6.dp else 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            val tag = if (selected != null) Modifier.plate(TagShape, ground = Palette.lead) else Modifier.plate(TagShape)
+            // Taller rather than cut when large text wraps the name or the hint inside the screen's width,
+            // and the keys under the name when a word of it would not fit beside them.
+            LabelValueRow(
+                place.testTag(RADIAL_TAG_TAG).graphicsLayer { alpha = fade }.heightIn(min = 36.dp).then(tag)
+                    .padding(start = 14.dp, end = if (selected?.combo?.takeIf { it != selected.label } != null) 6.dp else 14.dp, top = 6.dp, bottom = 6.dp),
+                gap = 10.dp,
+                fillLabel = false,
+                stackedGap = 4.dp,
             ) {
                 if (selected != null) {
-                    Text(selected.label, color = Palette.onLead, fontSize = 14.sp, lineHeight = lineFor(14.sp), fontWeight = FontWeight.SemiBold)
+                    val word = widestWord(selected.label, LocalTextStyle.current.merge(TextStyle(fontSize = 14.sp, lineHeight = lineFor(14.sp), fontWeight = FontWeight.SemiBold)))
+                    Text(selected.label, color = Palette.onLead, fontSize = 14.sp, lineHeight = lineFor(14.sp), fontWeight = FontWeight.SemiBold, modifier = Modifier.rowLabel(word))
                     // A custom shortcut without a name is named by its keys already.
-                    selected.combo?.takeIf { it != selected.label }?.let { Keycaps(it) }
+                    selected.combo?.takeIf { it != selected.label }?.let { Keycaps(it, Modifier.rowValue()) }
                 } else {
                     Text("Tap an item, or outside to close", color = Palette.textMuted, fontSize = 13.sp, lineHeight = lineFor(13.sp))
                 }

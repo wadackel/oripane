@@ -1,7 +1,8 @@
 /**
  * The building blocks every page shown while not connected shares: its layout and header, its
- * buttons, the grey surfaces that group rows, and the rows themselves. `docs/design.md` says which
- * part a setting or an action takes.
+ * buttons, the grey surfaces that group rows, and the rows themselves, with the label-and-value
+ * layout that the stream's menu and radial menu tag use too. `docs/design.md` says which part a
+ * setting or an action takes.
  */
 package dev.wadackel.oripane
 
@@ -38,19 +39,25 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.Placeable
+import androidx.compose.ui.layout.layoutId
 import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
@@ -254,30 +261,110 @@ internal fun LinkRow(
     // The ring stands in from the row's edges; its content gives those dp back, so the chosen row's
     // icon and text start where the other rows' do instead of jumping with every choice.
     val padding = if (selected) contentPadding.narrowedBy(RING_INSET, LocalLayoutDirection.current) else contentPadding
-    Row(
-        Modifier.fillMaxWidth().then(ring).clickable(onClick = onClick).padding(padding).heightIn(min = Sizes.rowMin - 16.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    // The label wraps on a narrow screen rather than the value: the value is what the row is read for.
+    // Uncapped, a long value (a custom shortcut's name) left the label a few letters a line, so
+    // past half the room the value is cut short instead.
+    LabelValueRow(Modifier.fillMaxWidth().then(ring).clickable(onClick = onClick).padding(padding).heightIn(min = Sizes.rowMin - 16.dp), valueShare = 0.5f) {
         if (icon != null) RowIcon(icon)
-        Column(Modifier.weight(1f)) {
+        Column(Modifier.rowLabel(widestWord(text, Type.label))) {
             Text(text, style = Type.label, color = Palette.text)
             if (sub != null) Text(sub, style = Type.note, color = Palette.textMuted, modifier = Modifier.padding(top = 2.dp))
         }
-        // The label wraps on a narrow screen rather than the value: the value is what the row is read for.
-        // Uncapped, a long value (a custom shortcut's name) left the label a few letters a line, so
-        // past half the room the value is cut short instead.
-        if (value != null) Text(value, style = Type.value, color = Palette.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthAtMost(0.5f))
+        if (value != null) Text(value, style = Type.value, color = Palette.textMuted, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.rowValue())
         Chevron()
     }
 }
 
+/** Marks a [LabelValueRow]'s label, with the width of its widest word when [rowLabel] was given its text. */
+private data class RowLabel(val widestWord: Int)
+
+private object RowValue
+
 /**
- * Measures with at most [fraction] of the width offered. `widthIn` takes a fixed dp and
- * `fillMaxWidth` forces the width, while this keeps a short content as narrow as it is.
+ * The part of a [LabelValueRow] that takes the width the others leave, as `weight(1f)` does in a
+ * [Row]. [widestWord] is its text's widest word ([widestWord]): the line breaker keeps "Two-finger"
+ * whole, while the label's own minimum width would let it break after the hyphen.
  */
-private fun Modifier.widthAtMost(fraction: Float) = layout { measurable, constraints ->
-    val max = if (constraints.hasBoundedWidth) (constraints.maxWidth * fraction).roundToInt() else constraints.maxWidth
-    val placeable = measurable.measure(constraints.copy(minWidth = minOf(constraints.minWidth, max), maxWidth = max))
-    layout(placeable.width, placeable.height) { placeable.place(0, 0) }
+internal fun Modifier.rowLabel(widestWord: Int = 0) = layoutId(RowLabel(widestWord))
+
+/** The value a [LabelValueRow] shows beside its label, or under it when they do not fit side by side. */
+internal fun Modifier.rowValue() = layoutId(RowValue)
+
+/** The width of [text]'s widest word set in [style], a word running from space to space. */
+@Composable
+internal fun widestWord(text: String, style: TextStyle): Int {
+    val measurer = rememberTextMeasurer()
+    return remember(text, style, measurer) { text.split(' ').maxOf { measurer.measure(it, style, softWrap = false, maxLines = 1).size.width } }
+}
+
+/**
+ * A row of parts [gap] apart and centred across, laid out as a [Row] would with the [rowLabel] part
+ * weighted ([fillLabel] as `weight`'s `fill`): a label, its [rowValue] at most [valueShare] of the
+ * width left before it, and fixed parts around them (an icon, a chevron, a check). When the label's
+ * widest word would not fit beside the value, as at the largest font and display sizes, the value
+ * goes under the label instead, [stackedGap] below it, and may take the label's width: a word is
+ * never split to keep the two on one line.
+ */
+@Composable
+internal fun LabelValueRow(
+    modifier: Modifier = Modifier,
+    gap: Dp = 14.dp,
+    valueShare: Float = 1f,
+    fillLabel: Boolean = true,
+    stackedGap: Dp = 0.dp,
+    content: @Composable () -> Unit,
+) {
+    Layout(content, modifier) { parts, constraints ->
+        val space = gap.roundToPx()
+        val drop = stackedGap.roundToPx()
+        val width = constraints.maxWidth
+        val bounded = constraints.hasBoundedWidth
+        val labelIndex = parts.indexOfFirst { it.layoutId is RowLabel }
+        val valueIndex = parts.indexOfFirst { it.layoutId === RowValue }
+        val label = parts.getOrNull(labelIndex)
+        val value = parts.getOrNull(valueIndex)
+        val placeables = arrayOfNulls<Placeable>(parts.size)
+        // Each fixed part takes what is left after the fixed parts before it, as a Row measures them.
+        var fixed = 0
+        var beforeValue = 0
+        parts.forEachIndexed { i, part ->
+            if (i == valueIndex) beforeValue = fixed
+            if (i == labelIndex || i == valueIndex) return@forEachIndexed
+            val room = if (bounded) (width - fixed).coerceAtLeast(0) else Constraints.Infinity
+            val p = part.measure(Constraints(maxWidth = room, maxHeight = constraints.maxHeight))
+            placeables[i] = p
+            fixed += p.width + space
+        }
+        val cap = ((width - beforeValue) * valueShare).roundToInt().coerceAtLeast(0)
+        // The fixed parts each brought a gap and the value brings one: n parts, n - 1 gaps.
+        val besideValue = value?.let { minOf(it.maxIntrinsicWidth(constraints.maxHeight), cap) + space } ?: 0
+        val word = label?.let { maxOf(it.minIntrinsicWidth(constraints.maxHeight), (it.layoutId as RowLabel).widestWord) } ?: 0
+        val stacked = bounded && label != null && value != null && word > width - fixed - besideValue
+        if (value != null) {
+            val max = if (!bounded) Constraints.Infinity else if (stacked) width - fixed else cap
+            placeables[valueIndex] = value.measure(Constraints(maxWidth = max.coerceAtLeast(0), maxHeight = constraints.maxHeight))
+        }
+        if (label != null) {
+            val w = (width - fixed - if (stacked || value == null) 0 else placeables[valueIndex]!!.width + space).coerceAtLeast(0)
+            // Unbounded, as under a horizontal scroll, the label takes its own width as a Row's weighted part does.
+            val c = if (bounded) Constraints(minWidth = if (fillLabel) w else 0, maxWidth = w, maxHeight = constraints.maxHeight) else Constraints(maxHeight = constraints.maxHeight)
+            placeables[labelIndex] = label.measure(c)
+        }
+        val under = if (stacked) placeables[valueIndex]!! else null
+        // A stacked label and value are one part: as wide as the wider, as tall as both.
+        val shown = parts.indices.filter { !(stacked && it == valueIndex) }
+        val widths = shown.map { i -> if (i == labelIndex && under != null) maxOf(placeables[i]!!.width, under.width) else placeables[i]!!.width }
+        val heights = shown.map { i -> placeables[i]!!.height + if (i == labelIndex && under != null) drop + under.height else 0 }
+        val height = (heights.maxOrNull() ?: 0).coerceIn(constraints.minHeight, constraints.maxHeight)
+        val total = widths.sum() + space * (shown.size - 1).coerceAtLeast(0)
+        layout(total.coerceIn(constraints.minWidth, constraints.maxWidth), height) {
+            var x = 0
+            shown.forEachIndexed { n, i ->
+                val y = Alignment.CenterVertically.align(heights[n], height)
+                placeables[i]!!.placeRelative(x, y)
+                if (i == labelIndex && under != null) under.placeRelative(x, y + placeables[i]!!.height + drop)
+                x += widths[n] + space
+            }
+        }
+    }
 }

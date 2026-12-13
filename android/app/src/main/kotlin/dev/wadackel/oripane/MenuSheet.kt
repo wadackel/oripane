@@ -146,7 +146,8 @@ private fun MenuGroup(content: @Composable ColumnScope.() -> Unit) {
 }
 
 /**
- * One 48 dp menu row, one line, with an optional [value] at its end and a chevron when it [opensPage].
+ * One 48 dp menu row, with an optional [value] at its end and a chevron when it [opensPage]. Large
+ * text makes it taller, and puts the value under the label when the two do not fit side by side.
  * A disabled row fades itself, value and chevron included: unlike a TextButton nothing does it for it.
  */
 @Composable
@@ -160,14 +161,10 @@ private fun MenuRow(
     onClick: () -> Unit,
 ) {
     val fade = if (enabled) 1f else 0.38f
-    Row(
-        Modifier.fillMaxWidth().rowDivider(!first).height(Sizes.menuRow).clip(RoundedCornerShape(Radius.inner)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = Space.s),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-    ) {
+    LabelValueRow(Modifier.fillMaxWidth().rowDivider(!first).heightIn(min = Sizes.menuRow).clip(RoundedCornerShape(Radius.inner)).clickable(enabled = enabled, onClick = onClick).padding(horizontal = Space.s)) {
         RowIcon(icon, Palette.icon.copy(alpha = fade))
-        Text(text, style = Type.label, color = Palette.text.copy(alpha = fade), modifier = Modifier.weight(1f))
-        if (value != null) Text(value, style = Type.value, color = Palette.textMuted.copy(alpha = fade))
+        Text(text, style = Type.label, color = Palette.text.copy(alpha = fade), modifier = Modifier.rowLabel(widestWord(text, Type.label)))
+        if (value != null) Text(value, style = Type.value, color = Palette.textMuted.copy(alpha = fade), modifier = Modifier.rowValue())
         if (opensPage) Chevron(Palette.textFaint.copy(alpha = fade))
     }
 }

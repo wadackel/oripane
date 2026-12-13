@@ -147,7 +147,8 @@ fun RadialMenuScreen(menu: List<RadialEntry?>, onChange: (List<RadialEntry?>) ->
                             overflow = TextOverflow.Ellipsis,
                         )
                         val combo = entry?.combo?.takeIf { it != entry.label }
-                        Text(listOfNotNull(direction, combo).joinToString("  ·  "), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 1)
+                        // Wraps at large text sizes rather than cut: the keys are what the line is read for.
+                        Text(listOfNotNull(direction, combo).joinToString("  ·  "), fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     }
                     if (entry != null) {
                         IconSpot(

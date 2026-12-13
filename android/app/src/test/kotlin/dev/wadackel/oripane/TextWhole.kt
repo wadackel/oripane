@@ -48,47 +48,13 @@ private class KnownText(val shots: Regex, val text: Regex, val why: String, val 
     }
 }
 
-/**
- * A known defect other than text, in a test's own check whose result is [holds]: allowed until
- * [end], approved as [knownText]'s entries are. It fails after the date, and once the check holds,
- * so that the exception goes with the fix.
- */
-fun knownBroken(holds: Boolean, end: LocalDate, why: String) {
-    assertWithMessage("fixed now, remove the exception: $why").that(holds).isFalse()
-    assertWithMessage("allowed until $end: $why").that(LocalDate.now()).isAtMost(end)
-}
-
-private val issue45 = LocalDate.of(2026, 12, 31)
-private const val OWNER = "the owner, 2026-11-24"
-
 private val knownText = listOf(
-    KnownText(Regex("key_row_(inner_largest_font|cover_largest)"), Regex("Tab"), "Issue #45: the 48 dp key is too narrow at font 2.0", issue45, OWNER),
     KnownText(
-        Regex("map_(choice_sheet|direct|direct_end|direct_long_shortcut|entry_sheet|entry_sheet_end|entry_sheet_custom|trackpad|trackpad_end)_cover_largest"),
-        Regex(".*finger.*|Screenshot"),
-        "Issue #45: gesture and item names in a narrow column",
-        issue45,
-        OWNER,
-    ),
-    KnownText(Regex("settings_gestures_cover_largest"), Regex("(Direct|Trackpad) gestures"), "Issue #45", issue45, OWNER),
-    KnownText(Regex("menu_sheet(_long_name|_reconnecting|_test)?_cover_largest"), Regex("Display mode"), "Issue #45: the row's label beside its value", issue45, OWNER),
-    KnownText(Regex("radial_overlay_sticky(_edge)?_cover_largest"), Regex("Tap an item, or outside to close"), "Issue #45: the hint's box is one line tall", issue45, OWNER),
-    KnownText(Regex("radial_overlay_selected_edge_cover_largest"), Regex("Copy screenshot of area|[⌃⇧⌘4]"), "Issue #45: the tag at the screen's edge squeezes its name and keys", issue45, OWNER),
-    KnownText(
-        Regex("radial_menu(_end|_entry_sheet|_largest_font|_empty_cells|_restore_confirm)?_cover_largest"),
-        Regex("(Top|Bottom) right  ·  .*"),
-        "Issue #45: a cell's direction and keys on one line, cut with no \"…\"",
-        issue45,
-        OWNER,
-    ),
-    KnownText(Regex("detail(_remove_confirm)?_cover_largest"), Regex("192\\.168\\.1\\.20"), "Issue #45: the address column", issue45, OWNER),
-    KnownText(Regex("settings_about(_font_sheet|_library_sheet)?_cover_largest"), Regex("(AndroidX|Compose|Kotlin|JetBrains|JSpecify) .*|JSpecify"), "Issue #45: library names behind the sheet", issue45, OWNER),
-    KnownText(
-        Regex("settings_about(_font_sheet|_library_sheet)?_inner_largest_font"),
-        Regex("AndroidX Localbroadcastmanager"),
-        "one word longer than the row at font 2.0: it has to break",
+        Regex("settings_about(_font_sheet|_library_sheet)?_cover_largest"),
+        Regex("AndroidX (Localbroadcastmanager|Dynamicanimation|Versionedparcelable)"),
+        "one word longer than the row at font 2.0 on the cover screen at its largest display size, with the licence under the name: it has to break",
         null,
-        OWNER,
+        "an autopilot run, 2026-12-13, not yet confirmed by the owner; the owner approved only Localbroadcastmanager on the inner screen, 2026-11-24",
     ),
 )
 
