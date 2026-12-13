@@ -82,11 +82,14 @@ struct PairRequest {
 }
 
 /// `refused`: turned away without asking the owner, which does not count as their denial.
-enum PairOutcome { case allowed, denied, refused }
+/// `closed`: turned away because the owner has not opened pairing; the phone is told how to.
+enum PairOutcome { case allowed, denied, refused, closed }
 
 /// Asks the person at the Mac to confirm a pairing code. The returned closure withdraws the
 /// question when the phone gives up first: an Allow then would reach no one.
 protocol Approver: AnyObject {
+    /// Whether a new request may start now. Read on the control queue, at the request's first message.
+    var acceptsPairing: Bool { get }
     func approve(_ request: PairRequest, completion: @escaping (PairOutcome) -> Void) -> () -> Void
 }
 
@@ -280,6 +283,12 @@ final class ControlConnection {
         switch (state, t) {
         case (.fresh, "pair_commit"):
             guard acceptsVersion(msg) else { return }
+            // Before any key exchange: a phone the owner did not make room for shows no code.
+            guard approver.acceptsPairing else {
+                log("pairing denied reason=closed from=\(peerHost)")
+                refuse(["t": "pair_closed"], reason: "pairing closed")
+                return
+            }
             guard let commit = b64(msg["commit"]), commit.count == 32 else { throw WireError.malformed("commit") }
             let priv = Curve25519.KeyAgreement.PrivateKey()
             // Cleaned here, where it arrives: the name reaches the log, the prompt or dialog, and pairings.json.
@@ -312,6 +321,8 @@ final class ControlConnection {
                         log("pairing approved name=\(name)")
                         self.state = .awaitingAuthHello
                         self.sendPlain(["t": "pair_ok", "clientId": clientId.base64EncodedString()])
+                    } else if outcome == .closed {
+                        self.refuse(["t": "pair_closed"], reason: "pairing closed")
                     } else {
                         log("pairing denied name=\(name)")
                         self.refuse(["t": "pair_denied"], reason: "pairing denied")

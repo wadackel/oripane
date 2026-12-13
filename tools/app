@@ -10,14 +10,38 @@
 # Signs with ORIPANE_SIGN_IDENTITY when set; otherwise with a self-signed certificate that the
 # first install creates in a keychain of its own.
 # ORIPANE_APP=<path>.app puts the app elsewhere, to check a build without replacing the owner's.
-# Delete such a copy with rm -rf, not tools/app uninstall: uninstall runs the copy's
-# login-item off, and the copy shares the installed app's bundle id.
+# Anywhere but ~/Applications/Oripane.app it gets a bundle id of its own, made from its path: it
+# runs beside the owner's app instead of handing off to it, and shares none of its privacy grants
+# or its login item. Such a copy starts only with a state directory of its own, so install does
+# not open it: open -n --env ORIPANE_STATE_DIR=<dir> <app> --args <options>
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 app="${ORIPANE_APP:-$HOME/Applications/Oripane.app}"
 # install and uninstall rm -rf "$app"; ORIPANE_APP=$HOME would take the home directory with it.
 case "$app" in *.app) ;; *) echo "ORIPANE_APP must end in .app: $app" >&2; exit 2 ;; esac
 exe="$app/Contents/MacOS/oripane-host"
+owner_app="$HOME/Applications/Oripane.app"
+
+# Physical paths, so a trailing slash in HOME or a symlinked folder still finds the owner's app.
+canonical() { local d; d="$(cd "$(dirname "$1")" 2>/dev/null && pwd -P)" && echo "$d/$(basename "$1")" || echo "$1"; }
+
+# The app hands a launch off to any running app with its bundle id (HostApp.handOffToRunningCopy),
+# and macOS ties privacy grants to it: a copy under the owner's id could not run beside the
+# owner's app. tools/phone passes the owner's path explicitly, so being set says nothing.
+# Without regard to case, as APFS compares names: ~/applications/oripane.app is the owner's app, and
+# installing it as a copy would replace that app with one holding none of its grants.
+is_copy() {
+  local a o
+  a="$(canonical "$app" | tr '[:upper:]' '[:lower:]')"
+  o="$(canonical "$owner_app" | tr '[:upper:]' '[:lower:]')"
+  [ "$a" != "$o" ]
+}
+
+bundle_id() {
+  local id="$1"
+  if is_copy; then id="$id.copy-$(printf '%s' "$(canonical "$app")" | shasum -a 256 | cut -c1-12)"; fi
+  echo "$id"
+}
 keychain="$HOME/Library/Keychains/oripane-signing.keychain-db"
 secrets="$HOME/Library/Application Support/oripane-signing"
 cert="Oripane Signing"
@@ -84,6 +108,16 @@ install() {
   local b="$stage/Oripane.app/Contents"
   mkdir -p "$b/MacOS" "$b/Resources"
   cp "$root/host/Bundle/Info.plist" "$b/Info.plist"
+  # Before the id: canonical() resolves only a folder that exists, and the id must not change
+  # between the first install and the next.
+  mkdir -p "$(dirname "$app")"
+  local id
+  id="$(bundle_id "$(/usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$b/Info.plist")")"
+  /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $id" "$b/Info.plist"
+  if is_copy; then
+    /usr/libexec/PlistBuddy -c "Add :OripaneCopy bool true" "$b/Info.plist"
+    open=0
+  fi
   # major.minor from the template, the patch from the commit count.
   local count base version
   count="$(git -C "$root" rev-list --count HEAD)"
@@ -108,11 +142,10 @@ install() {
   codesign --verify --strict "$stage/Oripane.app"
   # Not while the old copy is still releasing its virtual display.
   quit
-  mkdir -p "$(dirname "$app")"
   rm -rf "$app"
   mv "$stage/Oripane.app" "$app"
   rm -rf "$stage"
-  echo "installed $app ($version, $stamp)"
+  echo "installed $app ($version, $stamp, $id)"
   if [ "$open" = 1 ]; then open "$app"; fi
 }
 
@@ -123,7 +156,9 @@ case "${1:-}" in
     if [ -x "$exe" ]; then "$exe" login-item off || true; fi
     rm -rf "$app"
     echo "removed $app" ;;
-  open) open "$app" ;;
+  open)
+    if is_copy; then echo "a copy opens only with a state dir: open -n --env ORIPANE_STATE_DIR=<dir> $app --args <options>" >&2; exit 2; fi
+    open "$app" ;;
   quit) quit ;;
   status)
     pids="$(running)"
@@ -136,5 +171,5 @@ case "${1:-}" in
     else
       echo "not installed"
     fi ;;
-  *) sed -n '2,14p' "$0"; exit 2 ;;
+  *) sed -n '2,16p' "$0"; exit 2 ;;
 esac

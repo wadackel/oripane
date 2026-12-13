@@ -32,6 +32,14 @@ public struct ApprovalQueue<Item> {
         return shown
     }
 
+    /// Removes the requests behind the one shown, oldest first.
+    public mutating func dropWaiting() -> [Item] {
+        guard entries.count > 1 else { return [] }
+        let dropped = entries.dropFirst().map(\.item)
+        entries.removeSubrange(1...)
+        return dropped
+    }
+
     /// The phone gave up on [token]; the next request to show when it was the one shown.
     public mutating func withdrawn(_ token: UUID) -> Shown? {
         guard let i = entries.firstIndex(where: { $0.token == token }) else { return nil }
@@ -56,6 +64,35 @@ public struct PairCooldown {
 
     public func blocks(_ host: String, now: Double) -> Bool {
         deniedAt[host].map { now - $0 < Self.seconds } ?? false
+    }
+}
+
+/// When the Mac takes pairing requests: for two minutes after the owner asks it to, and only until
+/// one phone pairs. Otherwise anyone who reaches the port could put the question on the screen at
+/// any time, from as many addresses as they have. Times are monotonic seconds.
+public struct PairingWindow: Equatable {
+    public static let seconds: Double = 120
+
+    public private(set) var closesAt: Double?
+
+    public init() {}
+
+    public mutating func open(at now: Double) { closesAt = now + Self.seconds }
+
+    public mutating func close() { closesAt = nil }
+
+    public func isOpen(now: Double) -> Bool { closesAt.map { now < $0 } ?? false }
+
+    /// Whole seconds left, rounded up, or nil once closed.
+    public func remaining(now: Double) -> Int? {
+        guard let closesAt, now < closesAt else { return nil }
+        return Int((closesAt - now).rounded(.up))
+    }
+
+    /// The menu's first line while it is open.
+    public static func line(remaining: Int) -> String {
+        let s = max(0, remaining)
+        return "Accepting pairing requests — \(s / 60):\(String(format: "%02d", s % 60)) left"
     }
 }
 

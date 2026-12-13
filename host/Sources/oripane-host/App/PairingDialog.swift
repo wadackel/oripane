@@ -3,7 +3,9 @@ import OripaneCore
 import SwiftUI
 
 /// Asks for a pairing in a panel in front of everything else. Requests that come while one is shown
-/// wait their turn behind it, and the panel says how many do.
+/// wait their turn behind it, and the panel says how many do. Only while the pairing window is open:
+/// a request outside it is refused without a panel, and once it closes the requests still waiting
+/// are refused too, while the one shown stays for the owner to answer.
 final class PairingDialog: Approver {
     private struct Request {
         let request: PairRequest
@@ -14,6 +16,13 @@ final class PairingDialog: Approver {
     private var queue = ApprovalQueue<Request>()
     private var panel: NSPanel?
     private let model = PairingModel()
+    private let gate: PairingGate
+
+    init(gate: PairingGate) {
+        self.gate = gate
+    }
+
+    var acceptsPairing: Bool { gate.isOpen }
 
     func approve(_ request: PairRequest, completion: @escaping (PairOutcome) -> Void) -> () -> Void {
         let token = UUID()
@@ -22,6 +31,11 @@ final class PairingDialog: Approver {
     }
 
     private func add(_ token: UUID, _ r: Request) {
+        // The window can close between the request's first message and this one.
+        guard gate.isOpen else {
+            log("pairing denied reason=closed from=\(r.request.from)")
+            return r.completion(.closed)
+        }
         switch queue.add(token, from: r.request.from, r) {
         case .full:
             log("pairing denied reason=busy from=\(r.request.from)")
@@ -34,8 +48,28 @@ final class PairingDialog: Approver {
         }
     }
 
+    /// Main thread, once the window has closed: no request behind the one shown will be shown.
+    func refuseWaiting() {
+        let dropped = queue.dropWaiting()
+        for r in dropped {
+            log("pairing denied reason=closed from=\(r.request.from)")
+            r.completion(.closed)
+        }
+        if !dropped.isEmpty { model.waiting = queue.waiting }
+    }
+
     /// Shows the request at the head of the queue, in the panel already open when there is one.
     private func show() {
+        // Called once the request shown is gone, so none left has been shown. The window's timer
+        // can fire late (it runs on the wall clock), so this does not wait for it.
+        if !gate.isOpen {
+            refuseWaiting()
+            if let (token, r) = queue.shown {
+                _ = queue.withdrawn(token)
+                log("pairing denied reason=closed from=\(r.request.from)")
+                r.completion(.closed)
+            }
+        }
         guard let (token, r) = queue.shown else {
             panel?.close()
             panel = nil
@@ -73,8 +107,13 @@ final class PairingDialog: Approver {
     private func answer(_ token: UUID, _ ok: Bool) {
         // A click on a button drawn for the request before, before the view caught up.
         guard let (shown, r) = queue.shown, shown == token, !ok || model.allowEnabled else { return }
-        _ = queue.answered(token)
         log("ui pairing_dialog answer=\(ok ? "allow" : "deny")")
+        // Before this request leaves the head of the queue: the ones behind it are refused, not shown next.
+        if ok {
+            gate.close(reason: "paired")
+            refuseWaiting()
+        }
+        _ = queue.answered(token)
         r.completion(ok ? .allowed : .denied)
         show()
     }

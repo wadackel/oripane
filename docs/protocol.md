@@ -29,6 +29,9 @@ Version 1 had no refusal, so the update message is shown only from version 2 on.
 - a version 2 client with a saved pairing against a version 1 host is closed on by the host, which
   cannot read the new `auth_hello`, and shows "Lost the connection to the Mac."
 
+`pair_closed` came later within version 2. A version 2 client from before it takes the message at
+step 2 for a version mismatch and asks for an update, and at step 5 for a denial.
+
 When one side is updated while a session runs, the client takes the refusal as a session lost and
 reconnects until its reconnect limit, then shows "The Mac didn't come back.", unless it is a
 version 2 client that receives `version_mismatch`, which stops at once.
@@ -50,16 +53,28 @@ None of these send a message first; the client sees the connection close.
 Numeric comparison with a commitment, so that neither side can choose its key after seeing the other's.
 
 1. C → H `{"t":"pair_commit","v":2,"name":<string>,"commit":b64(SHA256(clientPub))}`
-2. H → C `{"t":"pair_hostkey","v":2,"hostPub":b64(hostPub)}`
+2. H → C `{"t":"pair_hostkey","v":2,"hostPub":b64(hostPub)}`, or `{"t":"pair_closed"}` when the host
+   is not taking pairing requests (below).
 3. C → H `{"t":"pair_reveal","clientPub":b64(clientPub)}`. The host checks `SHA256(clientPub) == commit`.
 4. Both compute `shared = X25519(own private, peer public)` and
    `sas = u32(SHA256("oripane-sas" ‖ hostPub ‖ clientPub)[0..4]) mod 1_000_000`, shown as 6 digits.
 5. The user compares the two codes and approves on the host.
-   H → C `{"t":"pair_ok","clientId":b64(16 random bytes)}` or `{"t":"pair_denied"}`.
+   H → C `{"t":"pair_ok","clientId":b64(16 random bytes)}` or `{"t":"pair_denied"}`, or
+   `{"t":"pair_closed"}` when the pairing window closed after step 2, before the request reached the person at the Mac.
 6. `pairKey = HKDF-SHA256(ikm: shared, salt: hostPub ‖ clientPub, info: "oripane-pair", 32)`.
    The host stores `clientId → (name, pairKey)`; the client stores `(clientId, pairKey)` under the host's `hostId` from `auth_ok`, so one pairing serves every address the host is reached at.
 
 `hostPub` and `clientPub` are fresh X25519 keys per pairing (32 raw bytes). After `pair_ok` the client continues with authentication on the same connection.
+
+The menu bar app takes pairing requests only while its pairing window is open: for two minutes
+after the person at the Mac opens it ("Pair a New Phone…" in the menu, or the Setup window's last
+step), until one phone is allowed, or until they
+stop it. At any other time it answers `pair_commit` with `pair_closed` and closes, without a key
+exchange or a dialog; the client stops and asks the user to choose "Pair a New Phone…" on the Mac
+and connect again. A request still waiting behind the one on screen when the window closes gets
+`pair_closed` in place of step 5's answer, as does one whose window closed after step 2, before the request reached the person at the Mac. `tools/host run`, which asks on its terminal, and
+`--auto-approve` take requests at any time. A refusal counts toward the limits above like any
+other connection that has not authenticated.
 
 ## Authentication (every session)
 

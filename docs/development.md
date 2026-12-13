@@ -72,7 +72,7 @@ tools/testhost stop
 
 `tools/eadb` is adb pinned to the emulator, so nothing gets installed on a real phone by mistake.
 
-`tools/emu connect` without a port reaches Oripane.app on 47800 instead, and the first time it asks for pairing on the Mac's screen.
+`tools/emu connect` without a port reaches Oripane.app on 47800 instead. The first time it pairs, which works only after "Pair a New Phone…" in the app's menu; the app then asks on the Mac's screen.
 
 Only a local `tools/test` compares the screenshots in `android/app/src/test/screenshots/` with the app, pixel for pixel; CI runs the same tests without comparing. After changing how a page looks on purpose, record them again (the command is at the top of `Screenshots.kt` in the app's tests) and commit them with the change.
 

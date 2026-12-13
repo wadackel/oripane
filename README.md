@@ -73,7 +73,8 @@ committed. A Bluetooth keyboard and mouse pass through as they are.
 
 ### Paired, and encrypted
 
-A new phone pairs only when the person at the Mac approves it, after comparing a code shown on both.
+A new phone can ask to pair only after the person at the Mac chooses "Pair a New Phone…", and pairs
+only when they approve it, after comparing a code shown on both.
 From authentication on, every message and packet of a session is sealed with AES-GCM under a key
 derived from the pairing, and the phone's key never leaves the app's private storage. The details are in [`docs/security.md`](docs/security.md).
 
@@ -109,7 +110,7 @@ adb install -r app/build/outputs/apk/release/app-release.apk
 
 `tools/app install` signs the app with a self-signed certificate it keeps in a keychain of its own;
 [`docs/security.md`](docs/security.md#same-user-programs) explains what that allows. The first
-launch walks through the permissions the Mac needs, and the first connection pairs the phone:
+launch walks through the permissions the Mac needs and ends with pairing the phone:
 [`docs/usage.md`](docs/usage.md) covers both, and every gesture and setting after that.
 
 [`docs/development.md`](docs/development.md) covers the layout of the code, running the host from a

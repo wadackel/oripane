@@ -136,6 +136,10 @@ final class StreamHost: Approver {
     /// The host's queue only.
     private var cooldown = PairCooldown()
 
+    /// The app's dialog decides; the terminal, like `--auto-approve`, takes requests at any time,
+    /// since the person typing there already plays the part of the app's menu.
+    var acceptsPairing: Bool { options.autoApprove || approver?.acceptsPairing ?? true }
+
     func approve(_ request: PairRequest, completion: @escaping (PairOutcome) -> Void) -> () -> Void {
         if options.autoApprove {
             log("pairing auto_approved code=\(request.code)")

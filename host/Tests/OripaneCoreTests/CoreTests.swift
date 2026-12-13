@@ -512,12 +512,44 @@ import Testing
         #expect(q.withdrawn(a)?.item == "C")
     }
 
+    @Test func droppingTheWaitingRequestsKeepsTheOneShown() {
+        var q = ApprovalQueue<String>()
+        let a = UUID()
+        #expect(q.dropWaiting().isEmpty)
+        _ = q.add(a, from: "1", "A")
+        _ = q.add(UUID(), from: "2", "B")
+        _ = q.add(UUID(), from: "3", "C")
+        #expect(q.dropWaiting() == ["B", "C"])
+        #expect(q.shown?.item == "A")
+        #expect(q.waiting == 0)
+        #expect(q.answered(a) == nil)
+    }
+
     @Test func aDeniedAddressIsRefusedForThirtySeconds() {
         var c = PairCooldown()
         c.denied("10.0.0.9", at: 100)
         #expect(c.blocks("10.0.0.9", now: 129.9))
         #expect(!c.blocks("10.0.0.8", now: 110))
         #expect(!c.blocks("10.0.0.9", now: 130))
+    }
+
+    @Test func thePairingWindowStaysOpenForTwoMinutesUnlessClosed() {
+        var w = PairingWindow()
+        #expect(!w.isOpen(now: 100))
+        w.open(at: 100)
+        #expect(w.isOpen(now: 219.9))
+        #expect(w.remaining(now: 100.5) == 120)
+        #expect(w.remaining(now: 219.1) == 1)
+        #expect(!w.isOpen(now: 220))
+        #expect(w.remaining(now: 220) == nil)
+        w.open(at: 300)
+        w.close()
+        #expect(!w.isOpen(now: 301))
+    }
+
+    @Test func thePairingWindowLineCountsDownInMinutesAndSeconds() {
+        #expect(PairingWindow.line(remaining: 120) == "Accepting pairing requests — 2:00 left")
+        #expect(PairingWindow.line(remaining: 59) == "Accepting pairing requests — 0:59 left")
     }
 
     @Test func pairedPhonesShowTimesLastUseAndTheConnectedOne() {
