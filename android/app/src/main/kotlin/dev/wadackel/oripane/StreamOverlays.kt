@@ -1,7 +1,6 @@
 /**
  * The parts over the video while streaming: the plate they sit on, the menu button, the status
- * corner with its notes and stats, and the AWDL banner; and below the crease of the half-folded
- * layout, the trackpad's surface. The scroll bands are in ScrollBands.kt.
+ * corner with its notes and stats, and the AWDL banner. The scroll bands are in ScrollBands.kt.
  */
 package dev.wadackel.oripane
 
@@ -279,19 +278,5 @@ fun StatsOverlay(st: Stats, s: ClientState.Streaming, dataSaver: Boolean) {
         lineHeight = 16.5.sp,
         fontFamily = FontFamily.Monospace,
         modifier = Modifier.plate(RoundedCornerShape(Radius.inner)).padding(horizontal = 10.dp, vertical = 7.dp),
-    )
-}
-
-/**
- * The trackpad below the crease of the half-folded layout, as drawn: a surface on the ground, a
- * little in from the crease and the edges. It takes no touches; the whole half under it does.
- */
-@Composable
-fun HalfFoldedTrackpad(modifier: Modifier = Modifier) {
-    Box(
-        modifier
-            .padding(start = Space.l, top = Space.m, end = Space.l, bottom = Space.l)
-            .clip(RoundedCornerShape(Radius.surface))
-            .background(Palette.surface1),
     )
 }

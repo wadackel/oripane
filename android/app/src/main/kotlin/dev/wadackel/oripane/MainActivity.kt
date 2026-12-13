@@ -45,7 +45,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imeAnimationTarget
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.isImeVisible
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -76,7 +75,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
-import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -846,7 +844,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
             val (frameW, frameH) = fitInside(constraints.maxWidth, videoH, s.width, s.height)
             AndroidView(
                 factory = { ctx -> videoView(ctx) },
-                modifier = if (fold != null) Modifier.align(Alignment.TopStart).pixelRows(0, videoH) else Modifier.fillMaxSize(),
+                modifier = videoArea(fold),
                 update = {
                     val frame = videoFrame
                     if (frame != null && (frame.layoutParams.width != frameW || frame.layoutParams.height != frameH)) {
@@ -855,9 +853,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                 },
             )
             if (fold != null) {
-                // The whole half takes touches; the surface drawn on it only shows where the trackpad is.
-                Box(Modifier.align(Alignment.TopStart).pixelRows(fold.bottom, constraints.maxHeight - fold.bottom).background(Palette.bg)) {
-                    HalfFoldedTrackpad(Modifier.fillMaxSize())
+                TrackpadHalf(fold, constraints.maxHeight) {
                     AndroidView(factory = { ctx -> trackpadView(ctx) }, modifier = Modifier.fillMaxSize(), onRelease = { closeTrackpad() })
                 }
             }
@@ -868,7 +864,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
             val st = streamUi.stats
             val note = streamUi.note?.takeIf { settings.showStats || it.always }
             // The corners are the video's: above the crease when half folded.
-            Box(if (fold != null) Modifier.align(Alignment.TopStart).pixelRows(0, videoH) else Modifier.fillMaxSize()) {
+            Box(videoArea(fold)) {
             if (streamUi.awdl.banner) {
                 val below = if (awdlBannerBelowCorners(widthDp)) Modifier.padding(top = CORNER_DP.dp) else Modifier
                 AwdlBanner(onDismiss = streamUi::dismissAwdlBanner, modifier = Modifier.align(Alignment.TopCenter).then(below))
@@ -965,7 +961,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                     delay(1400)
                     streamUi.clearToast()
                 }
-                Box(if (fold != null) Modifier.align(Alignment.TopStart).pixelRows(0, videoH) else Modifier.fillMaxSize()) {
+                Box(videoArea(fold)) {
                     RadialToast(entry, Modifier.align(Alignment.BottomCenter))
                 }
             }
@@ -1354,13 +1350,4 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         f.post { if (f.hasWindowFocus()) showIme(f) else imeWaitingForFocus = true }
         return f
     }
-}
-
-/**
- * Exactly [height] pixels tall, the parent's width, [top] pixels down from the top of a Box when
- * aligned to it. In pixels rather than dp, as the crease is measured, so the halves meet it exactly.
- */
-private fun Modifier.pixelRows(top: Int, height: Int) = offset { IntOffset(0, top) }.layout { m, c ->
-    val p = m.measure(Constraints.fixed(c.maxWidth, height))
-    layout(p.width, p.height) { p.place(0, 0) }
 }

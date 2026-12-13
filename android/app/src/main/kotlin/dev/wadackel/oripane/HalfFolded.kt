@@ -1,10 +1,24 @@
 /**
  * The half-folded layout: when the phone stands half folded with the crease across, like a laptop,
  * the stream takes the part above the crease and a trackpad the part below. What counts as that
- * posture, and how long it must hold before the layout follows it.
+ * posture, how long it must hold before the layout follows it, and how the screen splits at it.
  */
 package dev.wadackel.oripane
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.layout
+import androidx.compose.ui.unit.Constraints
+import androidx.compose.ui.unit.IntOffset
 import androidx.window.layout.DisplayFeature
 import androidx.window.layout.FoldingFeature
 
@@ -32,3 +46,37 @@ fun halfFoldedCrease(features: List<DisplayFeature>, windowHeight: Int): Crease?
  * bends a little and passes through half open on its way flat; the layout must not flip for that.
  */
 const val POSTURE_SETTLE_MS = 600L
+
+/**
+ * Where the video and the parts over it go in the stream screen's box: all of it, or the part
+ * above [fold]'s crease.
+ */
+fun BoxScope.videoArea(fold: Crease?): Modifier =
+    if (fold == null) Modifier.fillMaxSize() else Modifier.align(Alignment.TopStart).pixelRows(0, fold.top)
+
+/**
+ * The part of the stream screen below [fold]'s crease, [height] pixels being the whole screen's: the
+ * trackpad's surface drawn on the ground, a little in from the crease and the edges, and [touch]
+ * over the whole half. The surface takes no touches; [touch] does.
+ */
+@Composable
+fun BoxScope.TrackpadHalf(fold: Crease, height: Int, touch: @Composable () -> Unit) {
+    Box(Modifier.align(Alignment.TopStart).pixelRows(fold.bottom, height - fold.bottom).background(Palette.bg)) {
+        Box(
+            Modifier.fillMaxSize()
+                .padding(start = Space.l, top = Space.m, end = Space.l, bottom = Space.l)
+                .clip(RoundedCornerShape(Radius.surface))
+                .background(Palette.surface1),
+        )
+        touch()
+    }
+}
+
+/**
+ * Exactly [height] pixels tall, the parent's width, [top] pixels down from the top of a Box when
+ * aligned to it. In pixels rather than dp, as the crease is measured, so the halves meet it exactly.
+ */
+private fun Modifier.pixelRows(top: Int, height: Int) = offset { IntOffset(0, top) }.layout { m, c ->
+    val p = m.measure(Constraints.fixed(c.maxWidth, height))
+    layout(p.width, p.height) { p.place(0, 0) }
+}
