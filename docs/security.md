@@ -87,12 +87,14 @@ connecting to it leads there. The code comparison matters here as at first conta
 
 ## Authentication and encryption
 
-Every session starts with mutual proof of the pairing key: the host proves it first, the phone
-checks that proof before sending its own, and proofs are compared in constant time. The session key
-is derived from the pairing key and two fresh nonces; from `auth_ok` on, every control message and
-every media packet (video to the phone, pointer input and feedback to the Mac) is sealed with
-AES-256-GCM. Each of the four directions has its own nonce space, and a media packet's header is
-authenticated with it. The details are in [`protocol.md`](protocol.md#session-crypto).
+Every session starts with a fresh X25519 key exchange and mutual proof of the pairing key: each side
+makes a new key pair for the connection, and the session key and both proofs are derived from the
+pairing key and the result of that exchange together, bound to the phone's client id, both new
+public keys and the protocol version. The host proves first, the phone checks that proof before
+sending its own, and proofs are compared in constant time. From `auth_ok` on, every control
+message and every media packet (video to the phone, pointer input and feedback to the Mac) is
+sealed with AES-256-GCM. Each of the four directions has its own nonce space, and a media
+packet's header is authenticated with it. The details are in [`protocol.md`](protocol.md#session-crypto).
 
 - **Replays are dropped.** The host applies a media packet only when its sequence number is greater
   than the last one it accepted, and a control message decrypts only at its own position in the
@@ -100,10 +102,22 @@ authenticated with it. The details are in [`protocol.md`](protocol.md#session-cr
 - **Media from anyone else is dropped.** The session id travels in the clear, so anyone on the path
   can send packets that carry it; they fail to decrypt and are dropped, counted in one log line a
   second at most.
-- **No forward secrecy beyond the pairing key.** The nonces travel in the clear, so whoever holds a
-  pairing key and recorded a session can decrypt it, including sessions from before an unpairing.
+- **A recorded session stays sealed if the pairing key leaks later.** The key exchange's private
+  keys live only in memory for the length of the handshake, and without one of them the pairing key
+  and everything sent in the clear do not give the session key. This holds for sessions recorded
+  before an unpairing too.
+- **The pairing key still lets its holder pose as either side.** Whoever has it (from
+  `pairings.json`, a backup of it, or the phone's storage) can connect to the Mac as that phone,
+  answer the phone as that Mac, or sit in the middle of a new session and read it. A key shared by
+  both sides cannot prevent that. Unpairing on the Mac and removing the Mac on the phone delete the
+  two copies of the key.
+- **A phone and a Mac on different protocol versions refuse each other.** The version is named in
+  what the proofs cover, so a session cannot be talked down to an older handshake, and there is no
+  fallback to one: the Mac answers `version_mismatch` before any pairing dialog, and the phone asks
+  for both to be updated.
 - **Before `auth_ok` the control channel is plain JSON.** It carries the pairing messages, the
-  phone's client id and name, the proofs and the nonces; none of them reveals a key.
+  phone's client id and name, the proofs and the public keys of the key exchange; none of them
+  reveals a key.
 
 ## What a paired phone can do
 
@@ -194,7 +208,9 @@ a secret or retrace what was done:
   reach the Mac, with `--dry-run-input` or while the Accessibility permission is missing, the host
   logs each event instead, with its position on the display: until Accessibility is granted, the
   log holds where every tap landed.
-- **No keys or proofs.** No pairing key, session key, nonce or proof is written to a log.
+- **No keys or proofs.** No pairing key, session key, key of the per-session exchange (public or
+  private), its result, or proof is written to a log. A version mismatch logs the two version
+  numbers.
 - **No video.** Frames are logged by their size and timing.
 
 They do record, so that a connection can be followed: addresses on both ends, the phone's model

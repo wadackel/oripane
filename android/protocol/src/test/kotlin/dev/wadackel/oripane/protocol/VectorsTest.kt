@@ -23,14 +23,25 @@ class VectorsTest {
 
     @Test
     fun authenticationMatchesTheHost() {
-        val pk = hex("pairKey")
-        val cn = hex("clientNonce")
-        val hn = hex("hostNonce")
-        assertThat(Handshake.proof(pk, "host", cn, hn).hex()).isEqualTo(v.getString("hostProof"))
-        assertThat(Handshake.proof(pk, "client", cn, hn).hex()).isEqualTo(v.getString("clientProof"))
-        assertThat(Handshake.verify(hex("hostProof"), pk, "host", cn, hn)).isTrue()
-        assertThat(Handshake.verify(hex("hostProof"), pk, "client", cn, hn)).isFalse()
-        assertThat(Handshake.sessionKey(pk, cn, hn).hex()).isEqualTo(v.getString("sessionKey"))
+        assertThat(Handshake.VERSION).isEqualTo(v.getInt("version"))
+        val client = X25519KeyPair.fromPrivate(hex("clientEphemeralPriv"), hex("clientKey"))
+        val host = X25519KeyPair.fromPrivate(hex("hostEphemeralPriv"), hex("hostKey"))
+        assertThat(client.sharedSecret(hex("hostKey")).hex()).isEqualTo(v.getString("ephemeralShared"))
+        assertThat(host.sharedSecret(hex("clientKey")).hex()).isEqualTo(v.getString("ephemeralShared"))
+        val transcript = Handshake.transcript(hex("clientId"), hex("clientKey"), hex("hostKey"))
+        assertThat(transcript.hex()).isEqualTo(v.getString("transcript"))
+        val session = Handshake.session(hex("pairKey"), hex("ephemeralShared"), transcript)
+        assertThat(session.hostProof.hex()).isEqualTo(v.getString("hostProof"))
+        assertThat(session.clientProof.hex()).isEqualTo(v.getString("clientProof"))
+        assertThat(session.key.hex()).isEqualTo(v.getString("sessionKey"))
+        assertThat(Handshake.proofsMatch(hex("hostProof"), session.hostProof)).isTrue()
+        assertThat(Handshake.proofsMatch(hex("hostProof"), session.clientProof)).isFalse()
+    }
+
+    @Test
+    fun anExchangeThatContributesNothingIsRefused() {
+        val error = runCatching { Handshake.session(hex("pairKey"), ByteArray(32), hex("transcript")) }.exceptionOrNull()
+        assertThat(error).isInstanceOf(WireException::class.java)
     }
 
     @Test

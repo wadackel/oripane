@@ -87,8 +87,11 @@ final class ControlConnection {
         case pairing(priv: Curve25519.KeyAgreement.PrivateKey, commit: Data, name: String)
         case awaitingApproval
         case awaitingAuthHello
-        case authenticating(clientId: Data, pairKey: Data, cn: Data, hn: Data, name: String)
+        /// Holds only what the ephemeral exchange derived; its private key is gone by then.
+        case authenticating(clientId: Data, session: Handshake.Session, name: String)
         case established
+        /// A refusal is on its way out; frames the client sent behind it are not read.
+        case refused
         case closed
     }
 
@@ -183,6 +186,9 @@ final class ControlConnection {
     /// A refusal has to reach the client before the connection goes; cancelling right after
     /// send() discards what is still queued, and the client sees a bare EOF.
     private func refuse(_ message: [String: Any], reason: String) {
+        // Closing waits for the send, and the receive loop would meanwhile go on handling frames
+        // already buffered behind the refused one: a pair_commit pipelined after a refused version.
+        state = .refused
         nw.send(content: FrameBuffer.frame(Json.encode(message)), completion: .contentProcessed { [weak self] _ in
             self?.queue.async { self?.close(reason: reason) }
         })
@@ -195,7 +201,8 @@ final class ControlConnection {
 
     func close(reason: String) {
         if case .closed = state { return }
-        // An answered request has no withdrawal left; a denial closes from this state too.
+        // Only an unanswered request is withdrawn: an answer clears the withdrawal, and a denial
+        // closes from .refused.
         if case .awaitingApproval = state, let withdraw = withdrawApproval {
             log("pairing cancelled peer=\(peer) reason=\(reason)")
             withdraw()
@@ -211,6 +218,7 @@ final class ControlConnection {
     }
 
     private func handle(_ frame: Data) throws {
+        if case .refused = state { return }
         if case .established = state {
             guard var c = cipher else { return }
             let plain = try c.open(frame)
@@ -222,12 +230,13 @@ final class ControlConnection {
         let t = msg["t"] as? String ?? ""
         switch (state, t) {
         case (.fresh, "pair_commit"):
+            guard acceptsVersion(msg) else { return }
             guard let commit = b64(msg["commit"]), commit.count == 32 else { throw WireError.malformed("commit") }
             let priv = Curve25519.KeyAgreement.PrivateKey()
             // Cleaned here, where it arrives: the name reaches the log, the prompt or dialog, and pairings.json.
             let name = PairPrompt.printable(msg["name"] as? String ?? "client").prefix(64)
             state = .pairing(priv: priv, commit: commit, name: String(name))
-            sendPlain(["t": "pair_hostkey", "hostPub": priv.publicKey.rawRepresentation.base64EncodedString()])
+            sendPlain(["t": "pair_hostkey", "v": Self.version, "hostPub": priv.publicKey.rawRepresentation.base64EncodedString()])
 
         case let (.pairing(priv, commit, name), "pair_reveal"):
             guard let clientPub = b64(msg["clientPub"]), clientPub.count == 32,
@@ -260,7 +269,9 @@ final class ControlConnection {
             }
 
         case (.fresh, "auth_hello"), (.awaitingAuthHello, "auth_hello"):
-            guard let clientId = b64(msg["clientId"]), let cn = b64(msg["nonce"]), cn.count == 32 else {
+            guard acceptsVersion(msg) else { return }
+            guard let clientId = b64(msg["clientId"]), clientId.count == 16,
+                  let clientKey = b64(msg["key"]), clientKey.count == 32 else {
                 throw WireError.malformed("auth_hello")
             }
             guard let pairing = store.lookup(clientId) else {
@@ -268,22 +279,28 @@ final class ControlConnection {
                 refuse(["t": "auth_unknown"], reason: "unknown client")
                 return
             }
-            let hn = Handshake.randomBytes(32)
-            state = .authenticating(clientId: clientId, pairKey: pairing.pairKey, cn: cn, hn: hn, name: pairing.name)
+            let ephemeral = Curve25519.KeyAgreement.PrivateKey()
+            let hostKey = ephemeral.publicKey.rawRepresentation
+            let transcript = Handshake.transcript(clientId: clientId, clientKey: clientKey, hostKey: hostKey)
+            let session = try Handshake.session(
+                pairKey: pairing.pairKey,
+                shared: Handshake.sharedSecret(privateKey: ephemeral, peer: clientKey),
+                transcript: transcript
+            )
+            state = .authenticating(clientId: clientId, session: session, name: pairing.name)
             sendPlain([
                 "t": "auth_challenge",
-                "nonce": hn.base64EncodedString(),
-                "proof": Handshake.proof(pairKey: pairing.pairKey, role: "host", clientNonce: cn, hostNonce: hn).base64EncodedString(),
+                "key": hostKey.base64EncodedString(),
+                "proof": session.hostProof.base64EncodedString(),
             ])
 
-        case let (.authenticating(id, pairKey, cn, hn, name), "auth_proof"):
-            guard let proof = b64(msg["proof"]),
-                  Handshake.verify(proof: proof, pairKey: pairKey, role: "client", clientNonce: cn, hostNonce: hn) else {
+        case let (.authenticating(id, session, name), "auth_proof"):
+            guard let proof = b64(msg["proof"]), Handshake.proofsMatch(proof, session.clientProof) else {
                 log("auth bad_proof peer=\(peer)")
                 close(reason: "bad proof")
                 return
             }
-            sessionKey = Handshake.sessionKey(pairKey: pairKey, clientNonce: cn, hostNonce: hn)
+            sessionKey = session.key
             cipher = ControlCipher(sessionKey: sessionKey, isHost: true)
             clientName = name
             clientId = id.base64EncodedString()
@@ -295,6 +312,19 @@ final class ControlConnection {
             throw WireError.malformed("unexpected \(t) in \(state)")
         }
     }
+
+    /// Refuses a phone on another protocol version with a message that names both, before any
+    /// dialog or key exchange; there is no fallback to an older handshake.
+    private func acceptsVersion(_ msg: [String: Any]) -> Bool {
+        let v = msg["v"] as? Int
+        if v == Self.version { return true }
+        log("control version_mismatch peer=\(peer) client=\(v.map(String.init) ?? "-") host=\(Self.version)")
+        refuse(["t": "version_mismatch", "v": Self.version], reason: "version mismatch")
+        return false
+    }
+
+    /// Test hook: a host that claims a later version shows a phone the refusal it would meet then.
+    private static let version = ProcessInfo.processInfo.environment["ORIPANE_FAKE_VERSION"].flatMap(Int.init) ?? Handshake.version
 
     private func b64(_ v: Any?) -> Data? {
         (v as? String).flatMap { Data(base64Encoded: $0) }

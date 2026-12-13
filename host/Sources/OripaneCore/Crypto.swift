@@ -64,24 +64,41 @@ public enum Handshake {
         hkdf(ikm: shared, salt: hostPub + clientPub, info: "oripane-pair")
     }
 
-    public static func proof(pairKey: Data, role: String, clientNonce: Data, hostNonce: Data) -> Data {
-        let mac = HMAC<SHA256>.authenticationCode(
-            for: Data(role.utf8) + clientNonce + hostNonce,
-            using: SymmetricKey(data: pairKey)
-        )
-        return Data(mac)
+    /// The protocol version, carried as `v` in `pair_commit`, `pair_hostkey` and `auth_hello`
+    /// and named in the transcript, so that a session cannot be talked down to another version.
+    public static let version = 2
+
+    /// `"oripane v2" ‖ clientId(16) ‖ clientKey(32) ‖ hostKey(32)`. Fixed width, so no two
+    /// different handshakes give the same bytes; the host id is not in it because a newly paired
+    /// phone first learns it in `auth_ok`.
+    public static func transcript(clientId: Data, clientKey: Data, hostKey: Data) -> Data {
+        Data("oripane v\(version)".utf8) + clientId + clientKey + hostKey
     }
 
-    public static func verify(proof: Data, pairKey: Data, role: String, clientNonce: Data, hostNonce: Data) -> Bool {
-        HMAC<SHA256>.isValidAuthenticationCode(
-            proof,
-            authenticating: Data(role.utf8) + clientNonce + hostNonce,
-            using: SymmetricKey(data: pairKey)
-        )
+    /// Everything one session derives from the pairing key and the ephemeral exchange.
+    public struct Session: Equatable {
+        public let hostProof: Data
+        public let clientProof: Data
+        public let key: Data
     }
 
-    public static func sessionKey(pairKey: Data, clientNonce: Data, hostNonce: Data) -> Data {
-        hkdf(ikm: pairKey, salt: clientNonce + hostNonce, info: "oripane-session")
+    /// The pairing key salts the ephemeral Diffie-Hellman output, so the session key needs both:
+    /// the pairing key alone, with everything sent in the clear, does not give it.
+    public static func session(pairKey: Data, shared: Data, transcript: Data) throws -> Session {
+        // A peer's low-order key makes the exchange contribute nothing.
+        guard shared.count == 32, shared.contains(where: { $0 != 0 }) else { throw WireError.malformed("ephemeral key") }
+        let prk = HKDF<SHA256>.extract(inputKeyMaterial: SymmetricKey(data: shared), salt: pairKey)
+        func expand(_ label: String) -> Data {
+            HKDF<SHA256>.expand(pseudoRandomKey: prk, info: transcript + Data(label.utf8), outputByteCount: 32)
+                .withUnsafeBytes { Data($0) }
+        }
+        return Session(hostProof: expand("host"), clientProof: expand("client"), key: expand("session"))
+    }
+
+    /// Constant time in the content, so a wrong proof does not reveal how much of it was right.
+    public static func proofsMatch(_ a: Data, _ b: Data) -> Bool {
+        guard a.count == b.count else { return false }
+        return zip(a, b).reduce(UInt8(0)) { $0 | ($1.0 ^ $1.1) } == 0
     }
 
     public static func randomBytes(_ n: Int) -> Data {

@@ -123,14 +123,37 @@ object Handshake {
     fun pairKey(shared: ByteArray, hostPub: ByteArray, clientPub: ByteArray) =
         hkdf(shared, hostPub + clientPub, "oripane-pair")
 
-    fun proof(pairKey: ByteArray, role: String, clientNonce: ByteArray, hostNonce: ByteArray): ByteArray =
-        hmac(pairKey, role.toByteArray() + clientNonce + hostNonce)
+    /**
+     * The protocol version, carried as `v` in `pair_commit`, `pair_hostkey` and `auth_hello`
+     * and named in the transcript, so that a session cannot be talked down to another version.
+     */
+    const val VERSION = 2
 
-    fun verify(proof: ByteArray, pairKey: ByteArray, role: String, clientNonce: ByteArray, hostNonce: ByteArray) =
-        MessageDigest.isEqual(proof, proof(pairKey, role, clientNonce, hostNonce))
+    /**
+     * `"oripane v2" ‖ clientId(16) ‖ clientKey(32) ‖ hostKey(32)`. Fixed width, so no two
+     * different handshakes give the same bytes; the host id is not in it because a newly paired
+     * phone first learns it in `auth_ok`.
+     */
+    fun transcript(clientId: ByteArray, clientKey: ByteArray, hostKey: ByteArray): ByteArray =
+        "oripane v$VERSION".toByteArray() + clientId + clientKey + hostKey
 
-    fun sessionKey(pairKey: ByteArray, clientNonce: ByteArray, hostNonce: ByteArray) =
-        hkdf(pairKey, clientNonce + hostNonce, "oripane-session")
+    /** Everything one session derives from the pairing key and the ephemeral exchange. */
+    class Session(val hostProof: ByteArray, val clientProof: ByteArray, val key: ByteArray)
+
+    /**
+     * The pairing key salts the ephemeral Diffie-Hellman output, so the session key needs both:
+     * the pairing key alone, with everything sent in the clear, does not give it.
+     */
+    fun session(pairKey: ByteArray, shared: ByteArray, transcript: ByteArray): Session {
+        // A peer's low-order key makes the exchange contribute nothing.
+        if (shared.size != 32 || shared.all { it == 0.toByte() }) throw WireException("ephemeral key")
+        val prk = hmac(pairKey, shared)
+        fun expand(label: String) = hmac(prk, transcript + label.toByteArray() + byteArrayOf(1))
+        return Session(hostProof = expand("host"), clientProof = expand("client"), key = expand("session"))
+    }
+
+    /** Constant time in the content, so a wrong proof does not reveal how much of it was right. */
+    fun proofsMatch(a: ByteArray, b: ByteArray) = MessageDigest.isEqual(a, b)
 
     fun randomBytes(n: Int) = ByteArray(n).also { random.nextBytes(it) }
 

@@ -262,6 +262,9 @@ class StreamClient(
             readLoop(c)
         } catch (e: PairDeniedException) {
             fail(FailReason.PAIR_DENIED, "The Mac declined the pairing.")
+        } catch (e: VersionMismatchException) {
+            log("client version_mismatch phone=${Handshake.VERSION} mac=${e.mac ?: "-"}")
+            fail(FailReason.VERSION_MISMATCH, VERSION_MISMATCH_MESSAGE)
         } catch (e: Exception) {
             log("client error=${e.javaClass.simpleName}:${e.message}")
             // A socket that fails or closes during the handshake (the Wi-Fi gone while the code
@@ -301,8 +304,10 @@ class StreamClient(
 
     private fun pair(c: ControlStream): Pairing {
         val keys = X25519KeyPair.generate()
-        c.write(json("t" to "pair_commit", "v" to 1, "name" to android.os.Build.MODEL, "commit" to Handshake.commitment(keys.publicRaw).b64()).toString().toByteArray())
+        c.write(json("t" to "pair_commit", "v" to Handshake.VERSION, "name" to android.os.Build.MODEL, "commit" to Handshake.commitment(keys.publicRaw).b64()).toString().toByteArray())
         val hk = JSONObject(String(c.read()))
+        // A Mac before version 2 answers without `v`; a later one refuses with version_mismatch.
+        if (hk.optInt("v") != Handshake.VERSION) throw VersionMismatchException(hk.opt("v") as? Int)
         val hostPub = hk.getString("hostPub").unb64()
         c.write(json("t" to "pair_reveal", "clientPub" to keys.publicRaw.b64()).toString().toByteArray())
         val code = Handshake.sas(hostPub, keys.publicRaw)
@@ -320,16 +325,21 @@ class StreamClient(
 
     /** False when the host does not know [p]. */
     private fun authenticate(c: ControlStream, p: Pairing): Boolean {
-        val cn = Handshake.randomBytes(32)
-        c.write(json("t" to "auth_hello", "v" to 1, "clientId" to p.clientId.b64(), "nonce" to cn.b64()).toString().toByteArray())
+        val ephemeral = X25519KeyPair.generate()
+        c.write(json("t" to "auth_hello", "v" to Handshake.VERSION, "clientId" to p.clientId.b64(), "key" to ephemeral.publicRaw.b64()).toString().toByteArray())
         val ch = JSONObject(String(c.read()))
-        if (ch.getString("t") == "auth_unknown") return false
-        val hn = ch.getString("nonce").unb64()
-        if (!Handshake.verify(ch.getString("proof").unb64(), p.pairKey, "host", cn, hn)) {
+        when (ch.getString("t")) {
+            "auth_unknown" -> return false
+            "version_mismatch" -> throw VersionMismatchException(ch.opt("v") as? Int)
+        }
+        val hostKey = ch.getString("key").unb64()
+        val transcript = Handshake.transcript(p.clientId, ephemeral.publicRaw, hostKey)
+        val session = Handshake.session(p.pairKey, ephemeral.sharedSecret(hostKey), transcript)
+        if (!Handshake.proofsMatch(ch.getString("proof").unb64(), session.hostProof)) {
             throw SecurityException("Couldn't authenticate the Mac.")
         }
-        c.write(json("t" to "auth_proof", "proof" to Handshake.proof(p.pairKey, "client", cn, hn).b64()).toString().toByteArray())
-        val key = Handshake.sessionKey(p.pairKey, cn, hn)
+        c.write(json("t" to "auth_proof", "proof" to session.clientProof.b64()).toString().toByteArray())
+        val key = session.key
         c.secure(key)
         val ok = JSONObject(String(c.read()))
         sessionId = ok.getLong("sessionId")
@@ -613,6 +623,9 @@ class StreamClient(
 
     private class PairDeniedException : Exception()
 
+    /** [mac] is the version the Mac named, null when it named none or not a number: it reaches the log. */
+    private class VersionMismatchException(val mac: Int?) : Exception()
+
     companion object {
         private const val HANDSHAKE_TIMEOUT_MS = 5000
         private const val LIVENESS_MS = 3000L
@@ -620,6 +633,7 @@ class StreamClient(
         private const val NO_MEDIA_MS = 3000L
         private const val PAUSE_DELAY_MS = 500L
         const val STREAM_FAILED_MESSAGE = "The Mac's video stopped."
+        const val VERSION_MISMATCH_MESSAGE = "This phone and the Mac run different versions of Oripane. Update Oripane on both."
         const val AUTH_UNKNOWN_MESSAGE = "The Mac no longer has this phone's pairing. On the same LAN as the Mac, add it by IP address and connect again."
     }
 }

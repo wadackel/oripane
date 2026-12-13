@@ -45,6 +45,8 @@ public enum HostCommandLine {
       ORIPANE_FAKE_MATCH=0             fail every attempt to mirror the main display, so run falls back
                                        to mirror for match and display-check match fails
       ORIPANE_FAKE_AWDL=1|0            report AWDL as on (1) or off (0) whatever awdl0 says
+      ORIPANE_FAKE_VERSION=<n>         claim protocol version <n>, so every phone of another version
+                                       is refused with version_mismatch
     """
 
     public static let displayCheckSteps = ["create", "stream", "resize", "recreate", "match"]

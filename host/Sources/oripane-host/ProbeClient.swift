@@ -42,7 +42,7 @@ struct ProbeClient {
         if saved == nil {
             let priv = Curve25519.KeyAgreement.PrivateKey()
             let pub = priv.publicKey.rawRepresentation
-            try send(["t": "pair_commit", "v": 1, "name": "probe", "commit": Handshake.commitment(clientPub: pub).base64EncodedString()])
+            try send(["t": "pair_commit", "v": Handshake.version, "name": "probe", "commit": Handshake.commitment(clientPub: pub).base64EncodedString()])
             let hk = try Json.decode(try recv())
             guard let hostPub = (hk["hostPub"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw WireError.malformed("pair_hostkey") }
             try send(["t": "pair_reveal", "clientPub": pub.base64EncodedString()])
@@ -57,16 +57,22 @@ struct ProbeClient {
             print("probe paired")
         }
         let pairing = saved!
-        let cn = Handshake.randomBytes(32)
-        try send(["t": "auth_hello", "v": 1, "clientId": pairing.clientId.base64EncodedString(), "nonce": cn.base64EncodedString()])
+        let ephemeral = Curve25519.KeyAgreement.PrivateKey()
+        let clientKey = ephemeral.publicKey.rawRepresentation
+        try send(["t": "auth_hello", "v": Handshake.version, "clientId": pairing.clientId.base64EncodedString(), "key": clientKey.base64EncodedString()])
         let ch = try Json.decode(try recv())
-        guard let hn = (ch["nonce"] as? String).flatMap({ Data(base64Encoded: $0) }),
-              let hp = (ch["proof"] as? String).flatMap({ Data(base64Encoded: $0) }),
-              Handshake.verify(proof: hp, pairKey: pairing.pairKey, role: "host", clientNonce: cn, hostNonce: hn) else {
+        guard let hostKey = (ch["key"] as? String).flatMap({ Data(base64Encoded: $0) }),
+              let hp = (ch["proof"] as? String).flatMap({ Data(base64Encoded: $0) }) else {
             throw WireError.malformed("auth_challenge: \(ch)")
         }
-        try send(["t": "auth_proof", "proof": Handshake.proof(pairKey: pairing.pairKey, role: "client", clientNonce: cn, hostNonce: hn).base64EncodedString()])
-        let key = Handshake.sessionKey(pairKey: pairing.pairKey, clientNonce: cn, hostNonce: hn)
+        let session = try Handshake.session(
+            pairKey: pairing.pairKey,
+            shared: Handshake.sharedSecret(privateKey: ephemeral, peer: hostKey),
+            transcript: Handshake.transcript(clientId: pairing.clientId, clientKey: clientKey, hostKey: hostKey)
+        )
+        guard Handshake.proofsMatch(hp, session.hostProof) else { throw WireError.malformed("auth_challenge: bad proof") }
+        try send(["t": "auth_proof", "proof": session.clientProof.base64EncodedString()])
+        let key = session.key
         var control = ControlCipher(sessionKey: key, isHost: false)
         func sendSealed(_ obj: [String: Any]) throws { try writeAll(tcp, FrameBuffer.frame(try control.seal(Json.encode(obj)))) }
         let okMsg = try Json.decode(try control.open(try recv()))
