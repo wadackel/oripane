@@ -64,11 +64,12 @@ Mac on the phone ("Remove from this phone") deletes only the phone's copy.
 
 ### What the phone trusts
 
-The phone connects by address in three ways: an address typed into "Add a Mac", a tile on Home for
-a Mac found over Bonjour that is not saved yet, and the launch extras under "Test hooks" below. On
-each it pairs with whatever answers at that address and approves the request. The comparison protects the Mac: a host that approves itself becomes a new saved Mac on the
-phone, and the phone then streams that host's screen and sends it what is typed. Comparing the code
-on the phone with the one on the Mac's dialog is what tells the two apart.
+The phone connects by address in two ways: an address typed into "Add a Mac", and a tile on Home
+for a Mac found over Bonjour that is not saved yet. On each it pairs with whatever answers at that
+address and approves the request. The comparison protects the Mac: a host that approves itself
+becomes a new saved Mac on the phone, and the phone then streams that host's screen and sends it
+what is typed. Comparing the code on the phone with the one on the Mac's dialog is what tells the
+two apart.
 
 Once saved, a Mac is known by its `hostId`, and a host has to prove the saved pairing key before
 the phone streams from it. `hostId` is public (the Bonjour TXT record carries it), so a host that
@@ -210,18 +211,16 @@ LAN can announce. A log line that holds such text is not proof of what happened.
 ## Test hooks
 
 The phone's app reads launch extras (`--es host`, `--ez connect`, `--es set`, `--es seed`,
-`--ei port` and others, listed in `MainActivity.onCreate`) so that `tools/emu` can drive it. They
-are read in the release build too, from any intent that starts the app, and the app's launcher
-activity is exported. Another app on the phone can therefore:
-
-- start Oripane connected to the most recently used saved Mac (`--ez connect true --ez saved true`)
-  in a mode it picks (`--es mode`), with no question on either side. On the Mac that adds a virtual
-  display (Extend) or rearranges the main screen (Match), and a phone already streaming is
-  disconnected and told not to reconnect;
-- start Oripane connecting to an address it chooses (`--es host`), which leads to a pairing as in
-  "What the phone trusts" above, re-pairing of a saved Mac at that address included;
-- change settings (`--es set`), Incognito keyboard among them, or add placeholder Macs
-  (`--es seed`).
-
-It cannot read a pairing key or see the stream, and every pairing it leads to still needs the
+`--ei port` and others, listed in `MainActivity.onCreate`) so that `tools/emu` can drive it. Only
+the debug build, which `tools/emu` installs, reads them. Its launcher activity is exported, so on a
+phone with the debug build another app can start it connected to the most recently used saved Mac
+or to an address it chooses, and change its settings. Every pairing that leads to still needs the
 person at the host to approve it, with the code shown on the phone.
+
+The release build, which `tools/phone install` puts on the phone, ignores the extras and opens as
+if started from the launcher: another app on the phone can still start it, and that connects to
+nothing and changes no setting. A start that clears the running activity away
+(`FLAG_ACTIVITY_CLEAR_TASK`, or `FLAG_ACTIVITY_CLEAR_TOP` without `FLAG_ACTIVITY_SINGLE_TOP`) does
+end a running session, though: the activity holding it is destroyed, which disconnects, and a new
+one opens on Home. On the Mac that ends the session as if the phone had left. A plain start of an
+app already in front goes to the running activity and leaves its session alone.
