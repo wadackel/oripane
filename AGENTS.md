@@ -67,8 +67,8 @@ For the running system, start with the emulator and a test host, which leave the
 Oripane.app alone. The scripts are `tools/emu`, `tools/eadb` (adb that reaches only the
 emulator), `tools/ui` (what the emulator's screen shows, and taps on it) and `tools/testhost` (a
 host that streams the test pattern on a port of its own); `tools/emu connect <mode> <port>`
-points the app at that port. Without a port, `tools/emu connect` reaches the owner's Oripane.app
-and shows the owner a pairing dialog. Their usage is in the scripts. The host's test options and
+points the app at that port. Without a port, `tools/emu connect` reaches the owner's Oripane.app,
+which refuses to pair unless the owner is pairing a phone, and then shows them a second dialog. Their usage is in the scripts. The host's test options and
 environment variables (packet loss, a forced codec, faked failures, the headless `probe` client)
 are in `tools/host --help` (the `oripane-host` usage).
 
@@ -103,9 +103,8 @@ The physical phone and this Mac are the owner's own devices, so a test there tou
   approve only after the code on the phone matches the host's log line. `--auto-approve` is for
   the emulator.
 - The owner normally runs the host as the menu bar app `~/Applications/Oripane.app` (`tools/app`,
-  `docs/usage.md` "On the Mac"), which holds ports 47800/47801 and the owner's pairings. `tools/host run` and
-  a test copy of the app (which hands off to the running one) need it quit first, unless the
-  `tools/host run` takes another `--port` and its own `ORIPANE_STATE_DIR`: on the default state
+  `docs/usage.md` "On the Mac"), which holds ports 47800/47801 and the owner's pairings. `tools/host run`
+  needs it quit first, unless it takes another `--port` and its own `ORIPANE_STATE_DIR`: on the default state
   dir, either host rewrites the pairings file over the other's changes. Quitting it cuts the
   owner's phone off: ask the owner before `tools/app quit`, and open it again afterwards
   (`tools/app open`). `tools/testhost` does both and needs neither the quit nor the question.
@@ -114,14 +113,18 @@ The physical phone and this Mac are the owner's own devices, so a test there tou
   privacy grants and login item belong to.
 - A test copy, for checking the menu bar app itself (its menu, its pairing dialog), is the
   installed app opened with test options, its own state and log, and a port away from the
-  owner's; it then asks for no permission and leaves the owner's pairings alone:
-  `open -n --env ORIPANE_STATE_DIR=$(mktemp -d /tmp/op.XXXX) ~/Applications/Oripane.app --args
-  --source test --dry-run-input --no-bonjour --port 47900`. Its log is `<state dir>/host.log`.
-  Pairing requests appear as a dialog, which System Events can read and press; its SwiftUI
-  buttons have no readable title, so press by position (Deny left, Allow right) and check the
-  `ui pairing_dialog answer=` log line.
+  owner's; it then asks for no permission and leaves the owner's pairings alone. Build it outside
+  `~/Applications` (`ORIPANE_APP=/tmp/op/Oripane.app tools/app install --no-open`), which gives it a
+  bundle id of its own: the installed app opened again would hand off to the running one and quit.
+  Open it with `open -n --env ORIPANE_STATE_DIR=$(mktemp -d /tmp/op.XXXX) /tmp/op/Oripane.app --args
+  --source test --dry-run-input --no-bonjour --port 47900`, stop it with SIGTERM, and delete it
+  with `rm -rf`. Its log is `<state dir>/host.log`. It takes pairing requests only after "Pair a
+  New Phone…" in its menu, which System Events can click. They appear as a dialog, which System
+  Events can read and press; its SwiftUI buttons have no readable title, so press by position
+  (Deny left, Allow right) and check the `ui pairing_dialog answer=` log line.
 - `tools/host probe` reaches 127.0.0.1:47800 unless given `--port`, and pairs at once; there it
-  meets the owner's Oripane.app, which shows the owner a pairing dialog. Point it at a test host.
+  meets the owner's Oripane.app, which refuses it or, while the owner is pairing a phone, shows
+  them a second dialog. Point it at a test host.
 - `tools/app install` signs with a self-signed certificate in its own keychain
   (`~/Library/Keychains/oripane-signing.keychain-db`). Never delete or recreate it: every grant
   the owner gave is tied to that certificate.

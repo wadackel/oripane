@@ -7,7 +7,8 @@
 #                                   pairing. A port (`--ei port`) reaches a test host such as
 #                                   tools/testhost on 47940. Without a port, connect reaches the
 #                                   owner's Oripane.app on 47800. The emulator holds no pairing for
-#                                   it after `pm clear`, so it pairs, and the owner's Mac shows a
+#                                   it after `pm clear`, so it asks to pair: the owner's Mac refuses
+#                                   unless the owner chose "Pair a New Phone…", and then shows them a
 #                                   pairing dialog.
 #   tools/emu shot <file>           screenshot
 #   tools/emu log                   follow the app's structured log
@@ -26,5 +27,5 @@ case "${1:-}" in
     "$here/eadb" shell am start -S -n dev.wadackel.oripane/.MainActivity --es host 10.0.2.2 --es mode "${2:-extend}" --ez connect true ${3:+--ei port "$3"} ;;
   shot) "$here/eadb" exec-out screencap -p > "${2:?file}" ;;
   log) "$here/eadb" logcat -s oripane:I AndroidRuntime:E ;;
-  *) sed -n '2,13p' "$0"; exit 2 ;;
+  *) sed -n '2,14p' "$0"; exit 2 ;;
 esac

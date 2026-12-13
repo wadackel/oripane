@@ -44,10 +44,12 @@ struct ProbeClient {
             let pub = priv.publicKey.rawRepresentation
             try send(["t": "pair_commit", "v": Handshake.version, "name": "probe", "commit": Handshake.commitment(clientPub: pub).base64EncodedString()])
             let hk = try Json.decode(try recv())
+            Self.exitIfClosed(hk)
             guard let hostPub = (hk["hostPub"] as? String).flatMap({ Data(base64Encoded: $0) }) else { throw WireError.malformed("pair_hostkey") }
             try send(["t": "pair_reveal", "clientPub": pub.base64EncodedString()])
             print("probe sas=\(Handshake.sas(hostPub: hostPub, clientPub: pub))")
             let ok = try Json.decode(try recv())
+            Self.exitIfClosed(ok)
             guard ok["t"] as? String == "pair_ok", let id = (ok["clientId"] as? String).flatMap({ Data(base64Encoded: $0) }) else {
                 throw WireError.malformed("pairing: \(ok)")
             }
@@ -182,5 +184,12 @@ struct ProbeClient {
                 off += n
             }
         }
+    }
+
+    /// The app takes pairing requests only for a while after its owner asks it to.
+    private static func exitIfClosed(_ reply: [String: Any]) {
+        guard reply["t"] as? String == "pair_closed" else { return }
+        print("probe pairing_closed: the Mac takes pairing requests only after Pair a New Phone… in its menu")
+        exit(1)
     }
 }

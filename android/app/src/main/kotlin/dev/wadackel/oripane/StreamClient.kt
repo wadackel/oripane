@@ -262,6 +262,8 @@ class StreamClient(
             readLoop(c)
         } catch (e: PairDeniedException) {
             fail(FailReason.PAIR_DENIED, "The Mac declined the pairing.")
+        } catch (e: PairClosedException) {
+            fail(FailReason.PAIR_CLOSED, PAIR_CLOSED_MESSAGE)
         } catch (e: VersionMismatchException) {
             log("client version_mismatch phone=${Handshake.VERSION} mac=${e.mac ?: "-"}")
             fail(FailReason.VERSION_MISMATCH, VERSION_MISMATCH_MESSAGE)
@@ -306,6 +308,7 @@ class StreamClient(
         val keys = X25519KeyPair.generate()
         c.write(json("t" to "pair_commit", "v" to Handshake.VERSION, "name" to android.os.Build.MODEL, "commit" to Handshake.commitment(keys.publicRaw).b64()).toString().toByteArray())
         val hk = JSONObject(String(c.read()))
+        if (hk.optString("t") == "pair_closed") throw PairClosedException()
         // A Mac before version 2 answers without `v`; a later one refuses with version_mismatch.
         if (hk.optInt("v") != Handshake.VERSION) throw VersionMismatchException(hk.opt("v") as? Int)
         val hostPub = hk.getString("hostPub").unb64()
@@ -317,7 +320,12 @@ class StreamClient(
         socket?.soTimeout = 0
         val reply = JSONObject(String(c.read()))
         socket?.soTimeout = HANDSHAKE_TIMEOUT_MS
-        if (reply.getString("t") != "pair_ok") throw PairDeniedException()
+        when (reply.getString("t")) {
+            "pair_ok" -> {}
+            // The pairing window closed after the Mac sent its key, before anyone answered.
+            "pair_closed" -> throw PairClosedException()
+            else -> throw PairDeniedException()
+        }
         val shared = keys.sharedSecret(hostPub)
         log("pairing approved addr=${target.addr}")
         return Pairing(reply.getString("clientId").unb64(), Handshake.pairKey(shared, hostPub, keys.publicRaw))
@@ -623,6 +631,9 @@ class StreamClient(
 
     private class PairDeniedException : Exception()
 
+    /** The Mac takes pairing requests only for a while after its owner asks it to. */
+    private class PairClosedException : Exception()
+
     /** [mac] is the version the Mac named, null when it named none or not a number: it reaches the log. */
     private class VersionMismatchException(val mac: Int?) : Exception()
 
@@ -634,6 +645,7 @@ class StreamClient(
         private const val PAUSE_DELAY_MS = 500L
         const val STREAM_FAILED_MESSAGE = "The Mac's video stopped."
         const val VERSION_MISMATCH_MESSAGE = "This phone and the Mac run different versions of Oripane. Update Oripane on both."
-        const val AUTH_UNKNOWN_MESSAGE = "The Mac no longer has this phone's pairing. On the same LAN as the Mac, add it by IP address and connect again."
+        const val PAIR_CLOSED_MESSAGE = "The Mac isn't accepting new phones. Choose “Pair a New Phone…” in Oripane's menu on the Mac, then connect again."
+        const val AUTH_UNKNOWN_MESSAGE = "The Mac no longer has this phone's pairing. Choose “Pair a New Phone…” on the Mac, then, on the same LAN, add it by IP address and connect again."
     }
 }

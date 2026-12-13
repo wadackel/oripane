@@ -11,8 +11,9 @@ Mac's screen and clicks and types on it. The realistic concerns, in order:
 
 1. **Anyone who can reach the Mac's port.** The host listens on every interface and advertises
    itself over Bonjour, so everyone on the LAN, on the tailnet, or on any network that routes to
-   port 47800 can ask it to pair. None of them should get the screen or input without the person
-   at the Mac agreeing.
+   port 47800 can ask it to pair, though the app turns the request away unless the person at the
+   Mac opened pairing in the last two minutes. None of them should get the screen or input without
+   the person at the Mac agreeing.
 2. **A machine in the middle at pairing time.** Pairing runs before there is any shared key, over
    the same network.
 3. **The keys leaving the device.** A cloud backup of the phone, a transfer to a new phone, or a
@@ -36,6 +37,17 @@ Only the Mac can approve, in the app's "Pair with a new phone?" dialog or on the
 `tools/host run`. The phone only shows its code and waits; nothing on it can approve. The dialog
 and the terminal guard against an approval nobody meant:
 
+- **The app asks only while the owner has opened pairing.** A click at the Mac, on "Pair a New
+  Phone…" in the menu or "Pair" in the Setup window's last step, opens a pairing window of two
+  minutes; nothing opens it by itself. It closes once one phone is allowed, and the menu says it is
+  open, counts down and can stop it early. Outside it the app refuses a request at its first message,
+  before any key exchange, and shows nothing; the phone says to choose "Pair a New Phone…" on the
+  Mac. When the window closes, requests still waiting behind the one on screen are refused the same
+  way, so after the owner allows their phone no other request is put in front of them. A refused
+  request leaves one line in the log (`pairing denied reason=closed`). A stranger can still ask
+  during the two minutes the owner opened, and the guards below are what stand in the way then.
+  The terminal of `tools/host run` asks at any time, since a person typing there is already at the
+  Mac on purpose.
 - **Allow works one second after the request appears**, and the terminal ignores an answer typed
   within a second of its question. A click or a `y` meant for the request before cannot approve
   this one.
@@ -54,12 +66,13 @@ and the terminal guard against an approval nobody meant:
   not a name the owner gave it.
 - **A phone that gives up withdraws its question.** An Allow after that reaches no one.
 
-The `--auto-approve` option accepts every request without asking. It exists for the emulator and
+The `--auto-approve` option accepts every request without asking, at any time. It exists for the emulator and
 the test host (`tools/testhost` passes it only with the synthetic test pattern, never with the
 screen).
 
 A pairing does not expire. "Unpair…" in the menu's "Paired Phones" deletes its key on the Mac and
-disconnects the phone if it is connected; that phone has to pair again to come back. Removing a
+disconnects the phone if it is connected; that phone has to pair again to come back, through the
+pairing window like a new one. Phones already paired connect at any time. Removing a
 Mac on the phone ("Remove from this phone") deletes only the phone's copy.
 
 ### What the phone trusts

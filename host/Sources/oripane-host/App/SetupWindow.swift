@@ -1,4 +1,5 @@
 import AppKit
+import OripaneCore
 import ServiceManagement
 import SwiftUI
 
@@ -11,6 +12,12 @@ final class SetupModel: ObservableObject {
     @Published var accessibility = Step.off
     @Published var loginItem: SMAppService.Status = LoginItem.status
     @Published var loginError: String?
+    /// The host listens, so a pairing window can take a phone.
+    @Published var pairingReady = false
+    @Published var pairingOpen = false
+    var pairingRemaining: () -> Int? = { nil }
+    var openPairing: () -> Void = {}
+    var stopPairing: () -> Void = {}
     var relaunch: () -> Void = {}
 }
 
@@ -81,6 +88,7 @@ private struct SetupView: View {
                     }
                 }
             }
+            PairStep(model: model)
             Divider()
             HStack {
                 Text("Permissions changed but nothing happens? Relaunching applies them.")
@@ -91,6 +99,40 @@ private struct SetupView: View {
         }
         .padding(24)
         .frame(width: 520, alignment: .leading)
+    }
+}
+
+/// The last step: the same pairing window as the menu's "Pair a New Phone…", opened only by a click.
+private struct PairStep: View {
+    @ObservedObject var model: SetupModel
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            StepNumber(number: 5)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("Pair your phone").font(.headline)
+                if model.pairingOpen {
+                    // Redrawn every second for the countdown; the model only says whether it is open.
+                    TimelineView(.periodic(from: .now, by: 1)) { _ in
+                        Text(model.pairingRemaining().map(PairingWindow.line) ?? "")
+                            .font(.callout).foregroundStyle(.secondary)
+                    }
+                    Text("Connect from Oripane on your phone, then allow it in the dialog if the codes match.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                } else {
+                    Text(model.pairingReady
+                        ? "Lets a new phone ask to pair for two minutes. Later, choose Pair a New Phone… in the menu."
+                        : "Available once Oripane is running.")
+                        .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            Spacer()
+            if model.pairingOpen {
+                Button("Stop") { model.stopPairing() }
+            } else {
+                Button("Pair") { model.openPairing() }.disabled(!model.pairingReady)
+            }
+        }
     }
 }
 

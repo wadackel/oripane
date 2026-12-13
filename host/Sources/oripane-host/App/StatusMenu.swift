@@ -6,6 +6,10 @@ final class StatusMenu: NSObject, NSMenuDelegate {
     private unowned let app: HostApp
     private let item = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
     private let menu = NSMenu()
+    /// While the menu is open and the pairing window with it: the first line counts down.
+    private var countdown: Timer?
+    private weak var pairingLine: NSMenuItem?
+    private var isOpen = false
 
     init(app: HostApp) {
         self.app = app
@@ -30,8 +34,47 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         item.button?.toolTip = "Oripane — \(m.line)"
     }
 
+    /// The pairing window opened or closed: an open menu is rebuilt in place.
+    func pairingChanged() {
+        if isOpen { menuNeedsUpdate(menu) }
+    }
+
+    func menuWillOpen(_ menu: NSMenu) {
+        isOpen = true
+        // In .common, which includes the event tracking mode a menu runs in while it is open.
+        let timer = Timer(timeInterval: 1, repeats: true) { [weak self] _ in self?.tick() }
+        RunLoop.main.add(timer, forMode: .common)
+        countdown = timer
+    }
+
+    func menuDidClose(_ menu: NSMenu) {
+        isOpen = false
+        countdown?.invalidate()
+        countdown = nil
+    }
+
+    private func tick() {
+        guard let line = pairingLine else { return }
+        if let left = app.pairing.remaining {
+            line.title = PairingWindow.line(remaining: left)
+        } else {
+            // Ahead of the window's own timer when that fires late; closing rebuilds the menu.
+            app.pairing.close(reason: "timeout")
+            menuNeedsUpdate(menu)
+        }
+    }
+
     func menuNeedsUpdate(_ menu: NSMenu) {
         menu.removeAllItems()
+        pairingLine = nil
+        if let left = app.pairing.remaining {
+            let line = NSMenuItem(title: PairingWindow.line(remaining: left), action: nil, keyEquivalent: "")
+            line.isEnabled = false
+            menu.addItem(line)
+            pairingLine = line
+            menu.addItem(action("Stop Accepting Requests", #selector(stopPairing)))
+            menu.addItem(.separator())
+        }
         let m = app.menuState
         let status = NSMenuItem(title: m.line, action: nil, keyEquivalent: "")
         status.isEnabled = false
@@ -43,6 +86,12 @@ final class StatusMenu: NSObject, NSMenuDelegate {
             menu.addItem(i)
         }
         menu.addItem(.separator())
+        if app.pairing.remaining == nil {
+            let pair = action("Pair a New Phone…", #selector(openPairing))
+            // A window opened while nothing listens would only run down its two minutes.
+            pair.isEnabled = app.setupModel.pairingReady
+            menu.addItem(pair)
+        }
         menu.addItem(pairedPhones())
         menu.addItem(.separator())
         let login = action("Open at Login", #selector(toggleLogin))
@@ -107,7 +156,7 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         NSApp.activate()
         let alert = NSAlert()
         alert.messageText = "Unpair “\(phone.name)”?"
-        alert.informativeText = "The phone disconnects now. To use it with this Mac again, pair it again and allow it here."
+        alert.informativeText = "The phone disconnects now. To use it with this Mac again, choose Pair a New Phone… and pair it again."
         alert.addButton(withTitle: "Unpair")
         alert.addButton(withTitle: "Cancel")
         guard alert.runModal() == .alertFirstButtonReturn else { return }
@@ -118,6 +167,8 @@ final class StatusMenu: NSObject, NSMenuDelegate {
         if let error = LoginItem.set(!LoginItem.isOn) { app.showSetup(loginError: error.localizedDescription) }
     }
 
+    @objc private func openPairing() { app.openPairing() }
+    @objc private func stopPairing() { app.stopPairing() }
     @objc private func loginSettings() { LoginItem.openSettings() }
     @objc private func setup() { app.showSetup() }
     @objc private func relaunch() { app.relaunch() }

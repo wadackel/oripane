@@ -181,6 +181,7 @@ class RoutesTest {
         assertThat(nextStep(FailReason.HANDSHAKE_FAILED, authenticated = true)).isEqualTo(NextStep.RETRY_LATER)
         assertThat(nextStep(FailReason.AUTH_UNKNOWN, authenticated = true)).isEqualTo(NextStep.STOP)
         assertThat(nextStep(FailReason.PAIR_DENIED, authenticated = true)).isEqualTo(NextStep.STOP)
+        assertThat(nextStep(FailReason.PAIR_CLOSED, authenticated = true)).isEqualTo(NextStep.STOP)
         assertThat(nextStep(FailReason.VERSION_MISMATCH, authenticated = true)).isEqualTo(NextStep.STOP)
         assertThat(nextStep(FailReason.REPLACED, authenticated = true)).isEqualTo(NextStep.STOP)
         assertThat(nextStep(FailReason.LIVENESS, authenticated = true)).isEqualTo(NextStep.RETRY_NOW)

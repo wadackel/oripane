@@ -18,7 +18,8 @@ final class HostApp: NSObject, NSApplicationDelegate {
     /// Shared with the host, so the menu lists what the host just added. Lazy, so it is made after
     /// `launch` opens host.log: a line it logs while loading would otherwise reach only stderr.
     lazy var store = PairingStore()
-    private let dialog = PairingDialog()
+    let pairing = PairingGate()
+    private lazy var dialog = PairingDialog(gate: pairing)
     private var host: StreamHost?
     private var menu: StatusMenu!
     private var setup: SetupWindowController?
@@ -41,6 +42,13 @@ final class HostApp: NSObject, NSApplicationDelegate {
 
     /// Runs once the event loop is up, after `applicationDidFinishLaunching` has already gone by.
     func launch() {
+        // A copy runs beside the owner's app now; on the default state directory it would rewrite
+        // the owner's pairings.json over theirs, bringing back a phone they had unpaired.
+        if Bundle.main.object(forInfoDictionaryKey: "OripaneCopy") as? Bool == true,
+           ProcessInfo.processInfo.environment["ORIPANE_STATE_DIR"] == nil {
+            FileHandle.standardError.write(Data("oripane-host: a test copy opens only with ORIPANE_STATE_DIR set\n".utf8))
+            exit(2)
+        }
         if handOffToRunningCopy() { return }
         logToFile(appLogURL())
         let info = Bundle.main.infoDictionary
@@ -53,8 +61,17 @@ final class HostApp: NSObject, NSApplicationDelegate {
             src.resume()
             signalSources.append(src)
         }
-        setupModel.relaunch = { [weak self] in self?.relaunch() }
+        setupModel.relaunch = { [weak self] in self?.relaunch(showingSetup: true) }
+        setupModel.pairingRemaining = { [weak self] in self?.pairing.remaining }
+        setupModel.openPairing = { [weak self] in self?.pairing.open(by: "setup") }
+        setupModel.stopPairing = { [weak self] in self?.stopPairing() }
         menu = StatusMenu(app: self)
+        pairing.onChange = { [weak self] in
+            guard let self else { return }
+            if !self.pairing.isOpen { self.dialog.refuseWaiting() }
+            self.setupModel.pairingOpen = self.pairing.isOpen
+            self.menu.pairingChanged()
+        }
         checkPermissions()
         let timer = Timer(timeInterval: 2, repeats: true) { [weak self] _ in self?.checkPermissions() }
         RunLoop.main.add(timer, forMode: .common)
@@ -64,8 +81,11 @@ final class HostApp: NSObject, NSApplicationDelegate {
         } else {
             startHost()
         }
-        if !missing.isEmpty { showSetup() }
+        // After Setup's own Relaunch it comes back, so a first-time user reaches its last step, Pair.
+        if !missing.isEmpty || ProcessInfo.processInfo.environment[Self.showSetupKey] == "1" { showSetup() }
     }
+
+    private static let showSetupKey = "ORIPANE_SHOW_SETUP"
 
     /// A second copy (`open -n`, a test) hands the request to the one already running and leaves:
     /// two hosts cannot share the ports, and two icons would sit in the menu bar.
@@ -122,9 +142,17 @@ final class HostApp: NSObject, NSApplicationDelegate {
     private func setStatus(_ s: HostStatus) {
         guard s != status else { return }
         status = s
+        switch s {
+        case .waiting, .connected, .streamFailed: setupModel.pairingReady = true
+        default: setupModel.pairingReady = false
+        }
         log("ui status line=\"\(menuState.line)\"")
         menu.refresh()
     }
+
+    func openPairing() { pairing.open(by: "menu") }
+
+    func stopPairing() { pairing.close(reason: "stopped") }
 
     func unpair(_ id: String) {
         if let host { host.unpair(id) } else if let p = store.remove(id) { log("pairing removed name=\(p.name)") }
@@ -158,9 +186,10 @@ final class HostApp: NSObject, NSApplicationDelegate {
 
     /// Opens this copy again once this process is gone, with the same options and state directory.
     /// Launching first would make the new copy hand off to this one and quit.
-    func relaunch() {
+    func relaunch(showingSetup: Bool = false) {
         var openArgs: [String] = []
         if let dir = ProcessInfo.processInfo.environment["ORIPANE_STATE_DIR"] { openArgs += ["--env", "ORIPANE_STATE_DIR=\(dir)"] }
+        if showingSetup { openArgs += ["--env", "\(Self.showSetupKey)=1"] }
         openArgs.append(Bundle.main.bundlePath)
         let args = Array(CommandLine.arguments.dropFirst())
         if !args.isEmpty { openArgs += ["--args"] + args }
