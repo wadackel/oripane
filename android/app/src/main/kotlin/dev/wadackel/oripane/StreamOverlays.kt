@@ -25,7 +25,6 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
@@ -119,7 +118,9 @@ internal fun lineFor(size: TextUnit) = size * 1.3f
  * snaps to the corner nearest its centre within a parent of [parentWidth] by [parentHeight] pixels.
  * While the key row is up ([keyBar], its height in pixels with the composition over it), a button in
  * a bottom corner sits above the row and the soft keyboard, so the menu stays in reach while typing,
- * and the corner is the nearest within the part of the parent above them.
+ * and the corner is the nearest within the part of the parent above them. [below] is how many of the
+ * screen's pixels lie under the parent, as the half below the crease does: the keyboard and the row
+ * cover those before they reach the button.
  */
 @Composable
 fun MenuButton(
@@ -130,6 +131,7 @@ fun MenuButton(
     onCorner: (MenuCorner) -> Unit,
     modifier: Modifier = Modifier,
     keyBar: Int? = null,
+    below: Int = 0,
 ) {
     var drag by remember { mutableStateOf(Offset.Zero) }
     var origin by remember { mutableStateOf(Offset.Zero) }
@@ -137,13 +139,8 @@ fun MenuButton(
     val density = LocalDensity.current
     // On release the halves are those of the screen above the keyboard and the row, from any corner:
     // against the whole screen, a raised button let go in place under a tall keyboard would snap to a top corner.
-    val lift by rememberUpdatedState(keyBar?.let { WindowInsets.ime.getBottom(density) + it } ?: 0)
-    val bar = keyBar?.takeIf { !corner.top }
-    val aboveKeyboard = if (bar != null) {
-        Modifier.windowInsetsPadding(WindowInsets.ime).padding(bottom = with(density) { bar.toDp() })
-    } else {
-        Modifier
-    }
+    val lift by rememberUpdatedState(keyBar?.let { (WindowInsets.ime.getBottom(density) + it - below).coerceAtLeast(0) } ?: 0)
+    val aboveKeyboard = if (keyBar != null && !corner.top) Modifier.padding(bottom = with(density) { lift.toDp() }) else Modifier
     Box(
         modifier
             .then(aboveKeyboard)
