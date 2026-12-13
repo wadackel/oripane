@@ -219,4 +219,7 @@ person at the host to approve it, with the code shown on the phone.
 
 The release build, which `tools/phone install` puts on the phone, ignores the extras and opens as
 if started from the launcher: another app on the phone can still start it, and that connects to
-nothing and changes no setting.
+nothing and changes no setting. A start that clears the app's task
+(`FLAG_ACTIVITY_CLEAR_TASK`) does end a running session, though: the activity holding it is
+destroyed, which disconnects, and the new one opens on Home. On the Mac that ends the session as
+if the phone had left.
