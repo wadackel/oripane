@@ -2,7 +2,8 @@
 package dev.wadackel.oripane
 
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -30,6 +31,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.flow.drop
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun DetailScreen(mac: SavedMac, onRename: (String?) -> Unit, onDelete: () -> Unit, onBack: () -> Unit) {
     val name = rememberTextFieldState(mac.customName ?: "")
@@ -58,7 +60,13 @@ fun DetailScreen(mac: SavedMac, onRename: (String?) -> Unit, onDelete: () -> Uni
             Card {
                 addresses.forEachIndexed { i, (route, addr) ->
                     if (i > 0) HorizontalDivider(Modifier.padding(horizontal = 16.dp), color = Palette.divider)
-                    Row(Modifier.padding(horizontal = 16.dp, vertical = 14.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    // Flowing, the address goes under its tag when large text leaves no room beside it, rather than break inside.
+                    FlowRow(
+                        Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
+                        itemVerticalAlignment = Alignment.CenterVertically,
+                    ) {
                         Tag(route)
                         Text(addr, fontFamily = FontFamily.Monospace, fontSize = 14.sp, color = MaterialTheme.colorScheme.onSurface)
                     }

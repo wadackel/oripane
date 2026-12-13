@@ -114,6 +114,12 @@ of the surface or to none.
 | Note (`Help`, a row's `note`) | Only when an option's name cannot say what it does. One sentence, 12 sp, muted. | Data saver's Auto, cursor speed (trackpad only) |
 | Heading (`SectionLabel`) | Only when a page has two or more surfaces; 13 sp muted above the surface. A page with one surface has none. | Scrolling: Finger, Wheel, Bands |
 
+- Large text never splits a word. A row whose label would break inside a word beside its value
+  puts the value under the label instead (`LabelValueRow`), the menu sheet's rows and the radial
+  menu's name tag included; a row or a key grows taller or wider rather than cut its text. Each row
+  decides for itself, so at those sizes rows of one surface may differ in height and in where the
+  value sits. A word longer than the whole row, as some library names in About at the largest
+  sizes, still breaks.
 - A section with fewer than two settings is not made: its setting joins the nearest section.
 - A surface of one value row takes no heading even among surfaces that have one, since the row's
   label already names it and a heading would say the word twice (Key on the custom shortcut page).
@@ -191,7 +197,7 @@ light screen and a dark one alike.
   ("Slow · 120 ms"), back to normal, AWDL on, back from a reconnect ("Back on LAN"). While
   reconnecting it stays open with the attempt, and the dot pulses. A tap shows the detailed stats.
 - **Menu sheet:** the head names the Mac (icon, name, mode · route · frame rate) with Disconnect as
-  a red power button. Then two surfaces of one-line 48 dp rows: what acts now (Show keyboard, Reset
+  a red power button. Then two surfaces of 48 dp rows, one line each at the default sizes: what acts now (Show keyboard, Reset
   zoom while zoomed, Mac controls ›) and what opens a page (Display mode with its value ›, Live
   settings ›).
 - **Key row:** a `surface1` bar above the soft keyboard with the 1 px top highlight; its keys are

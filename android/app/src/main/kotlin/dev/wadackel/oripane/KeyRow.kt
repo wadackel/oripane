@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
@@ -203,7 +203,8 @@ private fun RowKey(
     val release by rememberUpdatedState(onReleased)
     Box(
         Modifier
-            .size(width = 48.dp, height = 40.dp)
+            // At least 48 by 40, and wider when large text would not fit a label such as "Tab": the row scrolls.
+            .sizeIn(minWidth = 48.dp, minHeight = 40.dp)
             .background(
                 when {
                     filled -> if (pressed) Palette.lead.copy(alpha = 0.75f) else Palette.lead
@@ -253,6 +254,6 @@ private fun RowKey(
             },
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (filled) Palette.onLead else Palette.text, fontSize = 15.sp)
+        Text(label, color = if (filled) Palette.onLead else Palette.text, fontSize = 15.sp, maxLines = 1, softWrap = false, modifier = Modifier.padding(horizontal = 8.dp))
     }
 }

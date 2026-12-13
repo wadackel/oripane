@@ -5,10 +5,7 @@
 package dev.wadackel.oripane
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -18,12 +15,12 @@ import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalConfiguration
@@ -93,7 +90,7 @@ internal fun EntrySheet(
                         style = Type.label,
                         fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
                         color = if (on) Palette.text else MaterialTheme.colorScheme.onSurface,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.rowLabel(),
                     )
                     if (on) Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = Palette.text, modifier = Modifier.size(22.dp))
                 }
@@ -106,12 +103,12 @@ internal fun EntrySheet(
                     val entry = RadialEntry.Builtin(item)
                     SheetRow(enabled = enabled, onClick = { onPick(GestureAction.Run(entry)) }) {
                         RadialEntryCircle(entry, 32.dp, on = entry == currentEntry, Modifier.graphicsLayer { alpha = if (enabled) 1f else 0.38f }, description = null)
-                        Column(Modifier.weight(1f)) {
+                        Column(Modifier.rowLabel(widestWord(item.label, LocalTextStyle.current.copy(fontSize = 15.sp)))) {
                             Text(item.label, fontSize = 15.sp, color = MaterialTheme.colorScheme.onSurface.copy(alpha = if (enabled) 1f else 0.38f))
                             // Faded alone, the row would not say why it cannot be picked or where to free it.
                             if (heldIn != null) Text("In the ${radialCellNames[heldIn].lowercase()} cell", style = Type.note, color = Palette.textMuted, modifier = Modifier.padding(top = 2.dp))
                         }
-                        item.shortcut?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f)) }
+                        item.shortcut?.let { Text(it, fontSize = 13.sp, color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = if (enabled) 1f else 0.38f), modifier = Modifier.rowValue()) }
                     }
                 }
             }
@@ -136,18 +133,13 @@ private fun SheetHeading(text: String) {
 
 /** A row of a sheet; given [selected], it is one of exclusive choices and TalkBack reads whether it is the chosen one. */
 @Composable
-private fun SheetRow(enabled: Boolean = true, selected: Boolean? = null, onClick: () -> Unit, content: @Composable RowScope.() -> Unit) {
+private fun SheetRow(enabled: Boolean = true, selected: Boolean? = null, onClick: () -> Unit, content: @Composable () -> Unit) {
     val press = if (selected != null) {
         Modifier.selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onClick)
     } else {
         Modifier.clickable(enabled = enabled, onClick = onClick)
     }
-    Row(
-        Modifier.fillMaxWidth().heightIn(min = 52.dp).then(press).padding(horizontal = 24.dp, vertical = 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(14.dp),
-        content = content,
-    )
+    LabelValueRow(Modifier.fillMaxWidth().heightIn(min = 52.dp).then(press).padding(horizontal = 24.dp, vertical = 6.dp), content = content)
 }
 
 /**
@@ -179,7 +171,7 @@ internal fun <T> ChoiceSheet(title: String, groups: List<Pair<String?, List<T>>>
                             style = Type.label,
                             fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium,
                             color = if (on) Palette.text else MaterialTheme.colorScheme.onSurface,
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.rowLabel(),
                         )
                         if (on) Icon(painterResource(R.drawable.ic_check), contentDescription = null, tint = Palette.text, modifier = Modifier.size(22.dp))
                     }
@@ -210,7 +202,7 @@ internal fun <T> DescribedChoiceSheet(title: String, options: List<T>, selected:
             options.forEach { o ->
                 val on = o == selected
                 SheetRow(selected = on, onClick = { onSelect(o) }) {
-                    Column(Modifier.weight(1f).padding(vertical = 4.dp)) {
+                    Column(Modifier.rowLabel().padding(vertical = 4.dp)) {
                         Text(name(o), style = Type.label, fontWeight = if (on) FontWeight.SemiBold else FontWeight.Medium, color = Palette.text)
                         Text(note(o), style = Type.note, color = Palette.textMuted, modifier = Modifier.padding(top = 2.dp))
                     }
