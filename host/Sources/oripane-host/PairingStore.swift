@@ -17,7 +17,8 @@ struct Pairing: Codable {
     var lastUsedAt: Date? = nil
 }
 
-/// Paired clients by id, in a 0600 file under Application Support.
+/// Paired clients by id, in a 0600 file under Application Support, excluded from backups: a backup
+/// copy of the keys works as a remote-control credential for this Mac.
 final class PairingStore {
     private let url: URL
     private var entries: [String: Pairing]
@@ -26,6 +27,8 @@ final class PairingStore {
     init(directory: URL = stateDirectory()) {
         url = directory.appendingPathComponent("pairings.json")
         entries = (try? JSONDecoder().decode([String: Pairing].self, from: Data(contentsOf: url))) ?? [:]
+        // A file saved before the exclusion existed may never be saved again.
+        if FileManager.default.fileExists(atPath: url.path) { excludeFromBackup(url) }
     }
 
     func lookup(_ clientId: Data) -> Pairing? {
@@ -75,7 +78,30 @@ final class PairingStore {
         guard let data = try? JSONEncoder().encode(entries) else { return }
         // Written on every authentication: a write cut short would leave a file that no longer
         // decodes, and the store would then start empty and save over every pairing.
-        guard (try? data.write(to: url, options: .atomic)) != nil else { return }
-        try? FileManager.default.setAttributes([.posixPermissions: 0o600], ofItemAtPath: url.path)
+        // So the new file is written whole and renamed over the old one. Not Data.write(.atomic):
+        // its file gets the mode and the backup mark only after the rename, and marking the whole
+        // folder instead would also drop host.json, the id phones know this Mac by, from backups.
+        let fm = FileManager.default
+        let tmp = url.deletingLastPathComponent().appendingPathComponent(".pairings.json.\(getpid())")
+        guard fm.createFile(atPath: tmp.path, contents: nil, attributes: [.posixPermissions: 0o600]) else { return }
+        excludeFromBackup(tmp)
+        do {
+            let file = try FileHandle(forWritingTo: tmp)
+            defer { try? file.close() }
+            try file.write(contentsOf: data)
+        } catch {
+            try? fm.removeItem(at: tmp)
+            return
+        }
+        if rename(tmp.path, url.path) != 0 { try? fm.removeItem(at: tmp) }
+    }
+
+    private func excludeFromBackup(_ item: URL) {
+        var values = URLResourceValues()
+        values.isExcludedFromBackup = true
+        var target = item
+        do { try target.setResourceValues(values) } catch {
+            log("pairings backup_exclude_failed path=\(item.lastPathComponent) error=\(logReason(error))")
+        }
     }
 }

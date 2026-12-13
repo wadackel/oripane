@@ -15,8 +15,9 @@ func runMenuBarApp(_ options: HostOptions) -> Never {
 
 final class HostApp: NSObject, NSApplicationDelegate {
     private let options: HostOptions
-    /// Shared with the host, so the menu lists what the host just added.
-    let store = PairingStore()
+    /// Shared with the host, so the menu lists what the host just added. Lazy, so it is made after
+    /// `launch` opens host.log: a line it logs while loading would otherwise reach only stderr.
+    lazy var store = PairingStore()
     private let dialog = PairingDialog()
     private var host: StreamHost?
     private var menu: StatusMenu!

@@ -101,7 +101,10 @@ install() {
   iconutil -c icns -o "$b/Resources/AppIcon.icns" "$stage/AppIcon.iconset"
   local -a sign
   signing_identity
-  codesign --force "${sign[@]}" "$stage/Oripane.app"
+  # The hardened runtime makes macOS ignore DYLD_INSERT_LIBRARIES, which would otherwise let any
+  # program running as the owner load its code into Oripane and act with its privacy grants. It
+  # leaves the designated requirement, which those grants are tied to, as it was.
+  codesign --force --options runtime "${sign[@]}" "$stage/Oripane.app"
   codesign --verify --strict "$stage/Oripane.app"
   # Not while the old copy is still releasing its virtual display.
   quit
