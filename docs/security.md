@@ -15,8 +15,8 @@ Mac's screen and clicks and types on it. The realistic concerns, in order:
    at the Mac agreeing.
 2. **A machine in the middle at pairing time.** Pairing runs before there is any shared key, over
    the same network.
-3. **The phone's storage leaving the phone.** A cloud backup or a transfer to a new phone would
-   carry the pairing keys with it.
+3. **The keys leaving the device.** A cloud backup of the phone, a transfer to a new phone, or a
+   backup of the Mac would carry the pairing keys with it.
 4. **A leak through logs.** A `host.log` or a `logcat` capture is shared far more casually than a
    key is.
 
@@ -150,7 +150,11 @@ The host's state directory is `~/Library/Application Support/oripane` (or `ORIPA
 created with mode 0700. It holds:
 
 - `pairings.json` (0600): each paired phone's id, name, pairing key and dates, as plain JSON. It is
-  not in the Keychain.
+  not in the Keychain. It is excluded from backups, so Time Machine leaves the keys out: a copy of
+  them would work as a remote-control credential for this Mac. The host writes each new version
+  already marked, and marks a file left from before the mark existed when it starts. A backup made
+  before the mark was set still holds the keys it had then, and a backup tool or a move to a new
+  Mac that ignores the mark copies them.
 - `host.json` (0600): the host's lasting `hostId`, which is public.
 
 The log, `~/Library/Logs/Oripane/host.log`, is 0600 too, and moves to `host.log.1` past 10 MB.
@@ -190,6 +194,13 @@ let one of them use Oripane's permissions:
 - **The pairing keys.** `pairings.json` is readable by any program running as you. With a key from
   it, a program can connect to the host as that phone, from this Mac, and get the screen and input
   without asking anyone.
+
+Library injection is closed: `tools/app install` signs the app with the hardened runtime
+(`codesign -dv` shows `flags=0x10000(runtime)`), so macOS ignores `DYLD_INSERT_LIBRARIES` and
+will not load another program's library into Oripane to run with its permissions. The hardened
+runtime does not change the designated requirement the permissions are tied to. A host run from a
+terminal (`tools/host run`) is not signed this way, but there the permissions belong to the
+terminal, not to Oripane.
 
 ## What is not logged
 
