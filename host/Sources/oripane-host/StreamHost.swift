@@ -34,6 +34,7 @@ final class StreamHost: Approver {
     private let awdl = AwdlGuard()
     /// Held while a session exists, on the host's queue.
     private let awake = DisplayAwake(name: "Oripane: a phone is connected")
+    private let clipboard: ClipboardReader
     /// The app's dialog; without one, a request is asked on the terminal.
     var approver: Approver?
     /// Called on the host's queue whenever what the menu shows may have changed.
@@ -59,6 +60,7 @@ final class StreamHost: Approver {
     init(options: HostOptions, store: PairingStore = PairingStore()) throws {
         self.options = options
         self.store = store
+        clipboard = ClipboardReader(name: Clipboard.pasteboardName(environment: ProcessInfo.processInfo.environment, testSource: options.source == "test"))
         hostId = HostIdentity.load()
         // Off `queue`: resolving the computer name can block.
         name = Host.current().localizedName ?? "oripane"
@@ -366,6 +368,17 @@ final class StreamHost: Approver {
         case "system":
             s.inputPackets += 1
             if let a = m["action"] as? String { s.pipeline?.injector.system(a) }
+        case "copy_to_phone":
+            s.inputPackets += 1
+            // Paused, there is no injector: the clipboard is read as it is, as after a ⌘C that copied nothing.
+            let injector = s.pipeline?.injector
+            clipboard.read(copy: { injector?.copy() }) { [weak self] reply in
+                self?.queue.async {
+                    guard let self, self.session === s else { return }
+                    log("clipboard \(reply.logFields)")
+                    s.control.send(reply.message)
+                }
+            }
         case "bye":
             s.control.close(reason: "bye")
         default:

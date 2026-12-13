@@ -185,6 +185,8 @@ class RadialMenuTest {
         }
         assertThat(RadialItem.KEYBOARD.send).isEqualTo(RadialSend.Keyboard)
         assertThat(RadialItem.RIGHT_CLICK.send).isEqualTo(RadialSend.RightClick)
+        assertThat(RadialItem.COPY_TO_PHONE.send).isEqualTo(RadialSend.CopyToPhone)
+        assertThat(RadialItem.COPY_TO_PHONE.shortcut).isNull()
         val macItems = RadialItem.entries.filter { it.send is RadialSend.Mac }
         assertThat(macItems.map { (it.send as RadialSend.Mac).action }).containsExactlyElementsIn(MacAction.entries)
         macItems.forEach { item ->
@@ -192,15 +194,15 @@ class RadialMenuTest {
             assertThat(item.key).isEqualTo(action.key)
             assertThat(item.label).isEqualTo(action.label)
         }
-        assertThat(RadialItem.entries).hasSize(29)
+        assertThat(RadialItem.entries).hasSize(30)
         assertThat(RadialItem.entries.map { it.key }).doesNotContain("custom")
-        assertThat(RadialItem.entries.map { it.key }.toSet()).hasSize(29)
+        assertThat(RadialItem.entries.map { it.key }.toSet()).hasSize(30)
     }
 
     @Test
     fun everyBuiltinItemHasItsOwnIcon() {
         RadialItem.entries.forEach { assertThat(RadialIcon.of(it.key)).isNotNull() }
-        assertThat(RadialItem.entries.map { it.icon }.toSet()).hasSize(29)
+        assertThat(RadialItem.entries.map { it.icon }.toSet()).hasSize(30)
         assertThat(RadialIcon.generic.map { it.id }).containsExactly("star", "bookmark", "bolt", "flag", "circle", "square").inOrder()
     }
 

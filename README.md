@@ -69,7 +69,8 @@ when it is home again. Data saver caps the stream at 4 Mbps off Wi-Fi.
 
 A row of `⌘` `⌥` `⌃` `⇧` `Esc` `Tab` and the arrows sits above the soft keyboard, so `⌘` and `c`
 copy on the Mac. Japanese and other IME input is composed on the phone and sent once it is
-committed. A Bluetooth keyboard and mouse pass through as they are.
+committed. A Bluetooth keyboard and mouse pass through as they are. Text selected on the Mac comes
+the other way with Copy to phone, onto the phone's clipboard.
 
 ### Paired, and encrypted
 

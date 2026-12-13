@@ -50,7 +50,7 @@ private val radialItemGroups: List<Pair<String, List<RadialItem>>> =
         "Edit" to listOf(RadialItem.UNDO, RadialItem.REDO, RadialItem.CUT, RadialItem.COPY, RadialItem.PASTE, RadialItem.SELECT_ALL, RadialItem.SAVE, RadialItem.FIND),
         "Input" to listOf(RadialItem.KEYBOARD, RadialItem.RIGHT_CLICK),
         "View" to listOf(RadialItem.FILL_SCREEN),
-    ) + macMenuSections.map { section -> section.title to section.rows.flatMap { it.actions }.map { a -> RadialItem.of(a.key)!! } }
+    ) + macMenuSections.map { section -> section.title to section.rows.flatMap { it.items } }
 
 /**
  * The radial menu's vocabulary for one place, on the menu or on a gesture: [fixed] choices of the

@@ -109,6 +109,8 @@ class StreamClient(
         fun onStream(stream: ClientState.Streaming)
         fun onStats(stats: Stats)
         fun onWarning(awdl: Boolean)
+        /** Only an answer to [sendCopyToPhone]; one nobody asked for never arrives here. */
+        fun onClipboard(reply: ClipboardReply)
         fun onAuthenticated(pairing: Pairing, hostId: String, name: String, tailnet: List<String>, addr: String)
     }
 
@@ -138,6 +140,7 @@ class StreamClient(
     /** Bumped by every [holdStream]: a pause task that runs after a newer call does nothing. */
     private var holdGen = 0
     @Volatile private var display: DisplayConfig? = null
+    private val clipboardRequests = ClipboardRequests()
 
     // Media accounting, guarded by `this`.
     private val reassembler = Reassembler()
@@ -384,6 +387,17 @@ class StreamClient(
                 }
                 "pong" -> pong(m.getLong("c"), m.getLong("h"))
                 "warn" -> if (m.optString("code") == "awdl") listener.onWarning(m.optBoolean("active"))
+                "clipboard" -> {
+                    val reply = ClipboardReply.of(if (m.has("text")) m.getString("text") else null, m.optString("refused"))
+                    val asked = clipboardRequests.answered()
+                    // The length only: the text is whatever the owner copied.
+                    val fields = when (reply) {
+                        is ClipboardReply.Text -> "reply=text bytes=${reply.text.toByteArray().size}"
+                        is ClipboardReply.Refused -> "reply=refused reason=${reply.reason}"
+                    }
+                    log("clipboard $fields asked=$asked")
+                    if (asked) listener.onClipboard(reply)
+                }
                 "bye" -> {
                     log("client bye reason=${m.optString("reason").ifEmpty { "-" }} detail=${m.optString("detail").ifEmpty { "-" }}")
                     when (m.optString("reason")) {
@@ -433,6 +447,14 @@ class StreamClient(
     fun sendMac(a: MacAction) {
         inputsSent++
         sendControl(json("t" to "system", "action" to a.key))
+    }
+
+    /** ⌘C on the Mac, then its clipboard's text back through [Listener.onClipboard]. */
+    fun sendCopyToPhone() {
+        if (cipher == null) return
+        inputsSent++
+        clipboardRequests.asked()
+        sendControl(json("t" to "copy_to_phone"))
     }
 
     private fun pong(c: Long, h: Long) {

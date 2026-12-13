@@ -126,6 +126,15 @@ final class InputInjector {
         }
     }
 
+    /// ⌘C for `copy_to_phone`, to the app that has the keyboard focus.
+    func copy() {
+        queue.async { [self] in
+            log("input copy\(suffix)")
+            guard !dryRun else { return }
+            shortcut(Clipboard.copyKey, .maskCommand)
+        }
+    }
+
     private func bringCursor() {
         let b = CGDisplayBounds(displayID)
         guard let at = CGEvent(source: nil)?.location, !b.contains(at) else { return }

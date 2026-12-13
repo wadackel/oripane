@@ -194,6 +194,18 @@ class StreamScreenStateTest {
     }
 
     @Test
+    fun whatCopyToPhoneBroughtTakesTheRadialToastsPlace() {
+        state.showToast(RadialEntry.Builtin(RadialItem.COPY_TO_PHONE))
+        state.showClipboard(ClipboardReply.Text("https://example.com"))
+        assertThat(state.radialToast).isNull()
+        assertThat(state.clipboardToast?.first).isEqualTo(ClipboardReply.Text("https://example.com"))
+        state.showToast(RadialEntry.Builtin(RadialItem.COPY))
+        assertThat(state.clipboardToast).isNull()
+        state.clearToast()
+        assertThat(state.radialToast).isNull()
+    }
+
+    @Test
     fun theLockQuestionRemembersWhereItWasAskedFrom() {
         state.askLock("gesture")
         assertThat(state.lockQuestion).isTrue()

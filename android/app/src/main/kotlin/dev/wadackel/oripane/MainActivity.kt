@@ -1,6 +1,8 @@
 package dev.wadackel.oripane
 
 import android.annotation.SuppressLint
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.res.Configuration
 import android.net.ConnectivityManager
@@ -354,6 +356,11 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
     override fun onStats(stats: Stats) = streamUi.onStats(stats)
 
     override fun onWarning(awdl: Boolean) = streamUi.onAwdlWarning(awdl)
+
+    override fun onClipboard(reply: ClipboardReply) {
+        if (reply is ClipboardReply.Text) getSystemService(ClipboardManager::class.java).setPrimaryClip(ClipData.newPlainText("Oripane", reply.text))
+        streamUi.showClipboard(reply)
+    }
 
     private fun selectMode(m: String) {
         mode = m
@@ -990,6 +997,16 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                     RadialToast(entry, Modifier.align(Alignment.BottomCenter))
                 }
             }
+            // Longer than the radial menu's: the start of the text is there to be read.
+            streamUi.clipboardToast?.let { (reply, at) ->
+                LaunchedEffect(at) {
+                    delay(2600)
+                    streamUi.clearToast()
+                }
+                Box(videoArea(fold)) {
+                    ClipboardToast(reply, Modifier.align(Alignment.BottomCenter))
+                }
+            }
             if (active && streamUi.lockQuestion) {
                 ConfirmDialog(
                     title = LockConfirm.TITLE,
@@ -1027,6 +1044,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                         onMacPage = { streamUi.setMenu(MenuState.MAC, "item") },
                         onDisplayPage = { streamUi.setMenu(MenuState.DISPLAY, "item") },
                         onMac = { sendMac(it, "menu") },
+                        onCopyToPhone = { copyToPhone("menu") },
                         onDisconnect = {
                             disconnect()
                             this@MainActivity.state = null
@@ -1111,7 +1129,16 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
             RadialSend.Keyboard -> streamUi.openKeyboard()
             RadialSend.RightClick -> sendTouch(InputEvent.RightClick(videoX, videoY))
             RadialSend.FillScreen -> touchInput?.fillScreen(videoX, videoY)
+            RadialSend.CopyToPhone -> if (!copyToPhone(source)) return false
         }
+        return true
+    }
+
+    /** Asks the Mac for its copied text; false while reconnecting, when nothing is sent. */
+    private fun copyToPhone(source: String): Boolean {
+        if (state !is ClientState.Streaming) return false
+        log("input copy_to_phone source=$source")
+        client?.sendCopyToPhone()
         return true
     }
 
