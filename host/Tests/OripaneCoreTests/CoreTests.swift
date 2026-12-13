@@ -880,7 +880,7 @@ import Testing
         #expect(Clipboard.reply(types: ["public.file-url"] + text) { "Report.pdf" } == .refused(.notText))
     }
 
-    @Test func textMacOSWouldNotHandOverIsNotCalledAnImage() {
+    @Test func textThatReadsAsNothingIsNotCalledAnImage() {
         #expect(Clipboard.reply(types: text) { nil } == .refused(.denied))
     }
 

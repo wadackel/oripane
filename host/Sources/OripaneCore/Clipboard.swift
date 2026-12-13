@@ -58,7 +58,7 @@ public enum Clipboard {
     }
 
     /// What to send for a pasteboard holding `types`, whose plain text `text` gives. Concealed
-    /// text is not even read.
+    /// text is not even read here.
     public static func reply(types: [String], text: () -> String?) -> ClipboardReply {
         if types.contains(concealedType) { return .refused(.concealed) }
         if types.isEmpty { return .refused(.empty) }
