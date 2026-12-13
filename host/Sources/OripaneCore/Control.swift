@@ -3,6 +3,10 @@ import Foundation
 /// Length-prefixed framing for the TCP control channel.
 public struct FrameBuffer {
     public static let maxFrame = 1 << 20
+    /// The longest message a peer may send before it has authenticated. A `pair_commit` with a
+    /// long phone name is a few hundred bytes, so this only stops a stranger making the host
+    /// buffer a megabyte it never needed.
+    public static let maxHandshakeFrame = 4096
 
     private var buffer = Data()
 
@@ -17,11 +21,12 @@ public struct FrameBuffer {
 
     public mutating func append(_ d: Data) { buffer.append(d) }
 
-    public mutating func next() throws -> Data? {
+    /// Checks the length as soon as its prefix arrives, before any of the payload is waited for.
+    public mutating func next(maxLength: Int = maxFrame) throws -> Data? {
         guard buffer.count >= 4 else { return nil }
         var r = ByteReader(buffer)
         let len = Int(try r.u32())
-        guard len <= Self.maxFrame else { throw WireError.malformed("control frame of \(len) bytes") }
+        guard len <= maxLength else { throw WireError.frameTooLarge(len) }
         guard buffer.count >= 4 + len else { return nil }
         let start = buffer.startIndex + 4
         let payload = buffer.subdata(in: start..<(start + len))

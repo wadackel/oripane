@@ -37,6 +37,14 @@ version 2 client that receives `version_mismatch`, which stops at once.
 
 Every control message is `u32 length` followed by `length` bytes. Before authentication the bytes are UTF-8 JSON. After `auth_ok` every message is sealed (see Session crypto) and the plaintext is UTF-8 JSON. Every JSON message has a string field `t`.
 
+The host limits a connection that has not reached `auth_ok`:
+
+- A message from the client may be at most 4096 bytes before `auth_ok`, and at most 1 MiB after it. The host closes the connection as soon as a longer length arrives, without reading the bytes.
+- The handshake has 10 seconds from the moment the connection opens. The time the person at the Mac takes to answer a pairing request does not count: the 10 seconds start again from the answer.
+- While 8 connections have not authenticated, the host closes any new one at once.
+
+None of these send a message first; the client sees the connection close.
+
 ## Pairing (first contact)
 
 Numeric comparison with a commitment, so that neither side can choose its key after seeing the other's.

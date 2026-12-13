@@ -15,6 +15,9 @@ final class ControlServer {
     var onReady: (() -> Void)?
     /// Without it a failed listener ends the process, as a command run from a terminal should.
     var onFailure: ((NWError) -> Void)?
+    /// Connections that have not authenticated yet, pairing questions included (the approver
+    /// lets at most four wait), so a phone still gets in beside a few strangers.
+    private static let maxUnauthenticated = 8
 
     init(port: UInt16, store: PairingStore, approver: Approver, advertise: Bool, name: String, hostId: Data) throws {
         let params = NWParameters.tcp
@@ -51,6 +54,12 @@ final class ControlServer {
         }
         listener.newConnectionHandler = { [weak self] nw in
             guard let self else { return }
+            let unauthenticated = self.connections.values.filter { !$0.isAuthenticated }.count
+            guard unauthenticated < Self.maxUnauthenticated else {
+                log("control connection_refused peer=\(nw.endpoint) unauthenticated=\(unauthenticated)")
+                nw.cancel()
+                return
+            }
             let c = ControlConnection(nw: nw, queue: self.queue, store: self.store, approver: self.approver)
             self.connections[ObjectIdentifier(c)] = c
             c.onEstablished = { [weak self] c in self?.onEstablished?(c) }
@@ -107,6 +116,10 @@ final class ControlConnection {
     /// The pairing this connection authenticated with, base64 as in pairings.json.
     private(set) var clientId = ""
     private var withdrawApproval: (() -> Void)?
+    /// Closes a connection that has not authenticated in time. It stops while the owner decides
+    /// on a pairing, which takes as long as it takes, and starts again once they have answered.
+    private var handshakeDeadline: DispatchWorkItem?
+    private static let handshakeSeconds = 10
     let peer: String
     /// The peer's address without its port.
     private let peerHost: String
@@ -124,6 +137,11 @@ final class ControlConnection {
         if case let .hostPort(host, _) = nw.endpoint { peerHost = "\(host)" } else { peerHost = peer }
     }
 
+    var isAuthenticated: Bool {
+        if case .established = state { return true }
+        return false
+    }
+
     func start() {
         log("control connection peer=\(peer)")
         nw.stateUpdateHandler = { [weak self] st in
@@ -131,7 +149,24 @@ final class ControlConnection {
             if case .cancelled = st { self?.close(reason: "cancelled") }
         }
         nw.start(queue: queue)
+        armHandshakeDeadline()
         receive()
+    }
+
+    private func armHandshakeDeadline() {
+        handshakeDeadline?.cancel()
+        let deadline = DispatchWorkItem { [weak self] in
+            guard let self, !self.isAuthenticated else { return }
+            log("control handshake_timeout peer=\(self.peer) seconds=\(Self.handshakeSeconds)")
+            self.close(reason: "handshake timeout")
+        }
+        handshakeDeadline = deadline
+        queue.asyncAfter(deadline: .now() + .seconds(Self.handshakeSeconds), execute: deadline)
+    }
+
+    private func stopHandshakeDeadline() {
+        handshakeDeadline?.cancel()
+        handshakeDeadline = nil
     }
 
     private func receive() {
@@ -140,7 +175,13 @@ final class ControlConnection {
             if let data, !data.isEmpty {
                 self.buffer.append(data)
                 do {
-                    while let frame = try self.buffer.next() { try self.handle(frame) }
+                    while let frame = try self.buffer.next(maxLength: self.isAuthenticated ? FrameBuffer.maxFrame : FrameBuffer.maxHandshakeFrame) {
+                        try self.handle(frame)
+                    }
+                } catch let WireError.frameTooLarge(length) {
+                    log("control frame_too_large peer=\(self.peer) bytes=\(length) authenticated=\(self.isAuthenticated)")
+                    self.close(reason: "frame too large")
+                    return
                 } catch {
                     log("control protocol_error peer=\(self.peer) error=\(error)")
                     self.close(reason: "protocol error")
@@ -208,6 +249,7 @@ final class ControlConnection {
             withdraw()
         }
         withdrawApproval = nil
+        stopHandshakeDeadline()
         let wasEstablished: Bool
         if case .established = state { wasEstablished = true } else { wasEstablished = false }
         state = .closed
@@ -250,11 +292,13 @@ final class ControlConnection {
             let pairKey = Handshake.pairKey(shared: shared, hostPub: hostPub, clientPub: clientPub)
             let code = Handshake.sas(hostPub: hostPub, clientPub: clientPub)
             state = .awaitingApproval
+            stopHandshakeDeadline()
             log("pairing requested peer=\(peer) name=\(name) code=\(code)")
             withdrawApproval = approver.approve(PairRequest(name: name, code: code, from: peerHost)) { [weak self] outcome in
                 self?.queue.async {
                     guard let self, case .awaitingApproval = self.state else { return }
                     self.withdrawApproval = nil
+                    self.armHandshakeDeadline()
                     if outcome == .allowed {
                         let clientId = Handshake.randomBytes(16)
                         self.store.add(clientId, Pairing(name: name, pairKey: pairKey, pairedAt: Date()))
@@ -305,6 +349,7 @@ final class ControlConnection {
             clientName = name
             clientId = id.base64EncodedString()
             state = .established
+            stopHandshakeDeadline()
             log("auth ok peer=\(peer) name=\(name)")
             onEstablished?(self)
 
