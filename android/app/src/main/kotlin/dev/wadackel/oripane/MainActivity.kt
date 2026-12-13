@@ -156,7 +156,6 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         // in the release build any app on the phone could start a session or change settings with
         // them (docs/security.md, "Test hooks"). tools/emu installs the debug build.
         val hooks = if (BuildConfig.DEBUG) intent.extras ?: Bundle.EMPTY else Bundle.EMPTY
-        if (!BuildConfig.DEBUG && intent.extras?.isEmpty == false) log("hook ignored build=release")
         // The port hook (below) is read here: the controller takes its port when it is made.
         val portExtra = @Suppress("DEPRECATION") hooks.get("port")
         val hookPort = launchPort(hooks.containsKey("port"), portExtra)
