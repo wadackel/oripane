@@ -170,8 +170,11 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
     /** The stream screen's size in pixels, which the radial menu keeps inside wherever it was opened from. */
     private var streamArea = IntSize.Zero
 
-    /** The crease the stream screen splits at, while the half-folded layout is on; null for the full screen. */
-    private val halfFolded get() = crease?.takeIf { settings.halfFoldedLayout }
+    /**
+     * The crease the stream screen splits at, while the half-folded layout is on and the window is
+     * still the height it was measured on; null for the full screen.
+     */
+    private val halfFolded get() = crease?.takeIf { settings.halfFoldedLayout && it.windowHeight == windowManager.currentWindowMetrics.bounds.height() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -275,7 +278,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         val dm = resources.displayMetrics
         val hz = display?.refreshRate?.toInt() ?: 60
         // Half folded, the stream has only the part above the crease: Extend and Match take its shape.
-        val height = halfFolded?.takeIf { it.windowHeight == b.height() }?.top ?: b.height()
+        val height = halfFolded?.top ?: b.height()
         return displayConfig(b.width(), height, ((dm.xdpi + dm.ydpi) / 2).toInt(), hz, prefs.mode, prefs.settings)
     }
 
@@ -311,6 +314,8 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         super.onConfigurationChanged(newConfig)
         val d = currentDisplay()
         log("ui configuration w=${d.width} h=${d.height}")
+        // A turn leaves the settled crease for another window height: the layout drops it at once.
+        layoutChanged()
         connection.refreshDisplay()
     }
 
@@ -829,7 +834,8 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
             val height = constraints.maxHeight.toFloat()
             SideEffect { streamArea = IntSize(constraints.maxWidth, constraints.maxHeight) }
             // The window's pixels, as the crease is measured: the stream screen covers the whole window.
-            val fold = halfFolded?.takeIf { it.windowHeight == constraints.maxHeight }
+            // Read again on every new size, when the window may no longer be the crease's.
+            val fold = halfFolded?.takeIf { it.bottom < constraints.maxHeight }
             val videoH = fold?.top ?: constraints.maxHeight
             val widthDp = maxWidth.value
             // Where the keyboard is going, not where its slide has got to: the picture moves once, as it starts.
