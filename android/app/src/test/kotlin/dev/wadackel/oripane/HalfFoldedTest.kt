@@ -25,7 +25,7 @@ class HalfFoldedTest {
     @Test
     fun aFoldHalfOpenWithTheCreaseAcrossSplitsAtTheCrease() {
         val f = Fold(FoldingFeature.State.HALF_OPENED, FoldingFeature.Orientation.HORIZONTAL, across)
-        assertThat(halfFoldedCrease(listOf(f), 1768)).isEqualTo(Crease(883, 884))
+        assertThat(halfFoldedCrease(listOf(f), 1768)).isEqualTo(Crease(883, 884, 1768))
     }
 
     @Test

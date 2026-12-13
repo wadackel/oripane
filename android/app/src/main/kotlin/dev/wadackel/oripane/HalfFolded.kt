@@ -8,8 +8,12 @@ package dev.wadackel.oripane
 import androidx.window.layout.DisplayFeature
 import androidx.window.layout.FoldingFeature
 
-/** The crease across the window, from [top] to [bottom] in the window's pixels: the stream ends above it, the trackpad starts below it. */
-data class Crease(val top: Int, val bottom: Int)
+/**
+ * The crease across the window, from [top] to [bottom] in the window's pixels: the stream ends above
+ * it, the trackpad starts below it. It holds for a window [windowHeight] pixels tall only: a turn
+ * reaches the layout before the posture that follows it has settled.
+ */
+data class Crease(val top: Int, val bottom: Int, val windowHeight: Int)
 
 /**
  * The crease of a fold standing half open across the window, as a laptop's lid, or null. A book
@@ -21,7 +25,7 @@ fun halfFoldedCrease(features: List<DisplayFeature>, windowHeight: Int): Crease?
         .firstOrNull { it.state == FoldingFeature.State.HALF_OPENED && it.orientation == FoldingFeature.Orientation.HORIZONTAL }
         ?.bounds
         ?.takeIf { it.top > 0 && it.bottom < windowHeight }
-        ?.let { Crease(it.top, it.bottom) }
+        ?.let { Crease(it.top, it.bottom, windowHeight) }
 
 /**
  * How long a posture holds before the layout follows it, either way. A phone held in the hand

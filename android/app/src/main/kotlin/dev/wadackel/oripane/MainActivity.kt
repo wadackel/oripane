@@ -161,8 +161,8 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
 
     /** The crease of a fold standing half open across the window, once it has held for [POSTURE_SETTLE_MS]. */
     private var crease by mutableStateOf<Crease?>(null)
-    /** Whether the stream screen was last laid out half folded, to act once when that changes. */
-    private var halfFoldedShown = false
+    /** The crease the layout was last told of, null for the full screen, to act once when it changes. */
+    private var creaseShown: Crease? = null
     /** The trackpad below the crease, while the half-folded layout shows. */
     private var trackpadInput: TouchInput? = null
     /** Where the Mac's cursor was last sent, on the video, for the trackpad below the crease to start from. */
@@ -275,7 +275,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         val dm = resources.displayMetrics
         val hz = display?.refreshRate?.toInt() ?: 60
         // Half folded, the stream has only the part above the crease: Extend and Match take its shape.
-        val height = halfFolded?.top ?: b.height()
+        val height = halfFolded?.takeIf { it.windowHeight == b.height() }?.top ?: b.height()
         return displayConfig(b.width(), height, ((dm.xdpi + dm.ydpi) / 2).toInt(), hz, prefs.mode, prefs.settings)
     }
 
@@ -286,6 +286,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         addError = null
         streamUi.newConnection()
         viewport = Viewport()
+        lastCursor = null
         closeKeyboard(null)
         connection.start(entry)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -461,14 +462,14 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
     }
 
     /**
-     * The half-folded layout came or went, by the fold or by its setting: the host is asked for the
-     * new shape, and the input over the video gives up or takes back its scroll bands.
+     * The half-folded layout came, went or moved its crease, by the fold or by its setting: the host
+     * is asked for the new shape, and the input over the video gives up or takes back its scroll bands.
      */
     private fun layoutChanged() {
-        val on = halfFolded != null
-        if (on == halfFoldedShown) return
-        halfFoldedShown = on
-        log("ui layout half_folded=$on")
+        val c = halfFolded
+        if (c == creaseShown) return
+        if ((c != null) != (creaseShown != null)) log("ui layout half_folded=${c != null}")
+        creaseShown = c
         touchInput?.applySettings(videoTouchSettings())
         connection.refreshDisplay()
     }
@@ -828,7 +829,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
             val height = constraints.maxHeight.toFloat()
             SideEffect { streamArea = IntSize(constraints.maxWidth, constraints.maxHeight) }
             // The window's pixels, as the crease is measured: the stream screen covers the whole window.
-            val fold = halfFolded?.takeIf { it.bottom < constraints.maxHeight }
+            val fold = halfFolded?.takeIf { it.windowHeight == constraints.maxHeight }
             val videoH = fold?.top ?: constraints.maxHeight
             val widthDp = maxWidth.value
             // Where the keyboard is going, not where its slide has got to: the picture moves once, as it starts.
@@ -911,13 +912,6 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                 // Half folded, the keyboard opens over the trackpad below the crease, away from the corners.
                 keyBar = keyBarHeight.takeIf { streamUi.showKeyboard && fold == null },
             )
-            streamUi.radialToast?.let { (entry, at) ->
-                LaunchedEffect(at) {
-                    delay(1400)
-                    streamUi.clearToast()
-                }
-                RadialToast(entry, Modifier.align(Alignment.BottomCenter))
-            }
             }
             if (streamUi.showKeyboard) {
                 KeyboardWatch(reconnecting)
@@ -958,6 +952,17 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
             DisposableEffect(Unit) { onDispose { streamUi.dropLockQuestion() } }
             // After the stream screen's own BackHandler, so that back closes the menu first.
             streamUi.radial?.let { if (active) RadialMenuOverlay(it, streamUi.bandTint.frame, onPick = ::pickRadial, onClose = streamUi::closeRadial) }
+            // Over the ring, which stays open after a volume or track key; it takes no touches. At
+            // the foot of the video, above the crease when half folded.
+            streamUi.radialToast?.let { (entry, at) ->
+                LaunchedEffect(at) {
+                    delay(1400)
+                    streamUi.clearToast()
+                }
+                Box(if (fold != null) Modifier.align(Alignment.TopStart).pixelRows(0, videoH) else Modifier.fillMaxSize()) {
+                    RadialToast(entry, Modifier.align(Alignment.BottomCenter))
+                }
+            }
             if (active && streamUi.lockQuestion) {
                 ConfirmDialog(
                     title = LockConfirm.TITLE,
