@@ -22,11 +22,68 @@ import Testing
         #expect(Handshake.sas(hostPub: hp, clientPub: cp).count == 6)
     }
 
-    @Test func proofsVerifyOnlyForTheirRole() {
-        let key = Data(repeating: 7, count: 32), cn = Data(repeating: 1, count: 32), hn = Data(repeating: 2, count: 32)
-        let p = Handshake.proof(pairKey: key, role: "host", clientNonce: cn, hostNonce: hn)
-        #expect(Handshake.verify(proof: p, pairKey: key, role: "host", clientNonce: cn, hostNonce: hn))
-        #expect(!Handshake.verify(proof: p, pairKey: key, role: "client", clientNonce: cn, hostNonce: hn))
+    /// One handshake as both sides run it: each side sees only its own ephemeral private key.
+    func handshake(pairKey: Data, clientId: Data) throws -> (host: Handshake.Session, client: Handshake.Session, transcript: Data) {
+        let c = Curve25519.KeyAgreement.PrivateKey(), h = Curve25519.KeyAgreement.PrivateKey()
+        let ck = c.publicKey.rawRepresentation, hk = h.publicKey.rawRepresentation
+        let t = Handshake.transcript(clientId: clientId, clientKey: ck, hostKey: hk)
+        let host = try Handshake.session(pairKey: pairKey, shared: Handshake.sharedSecret(privateKey: h, peer: ck), transcript: t)
+        let client = try Handshake.session(pairKey: pairKey, shared: Handshake.sharedSecret(privateKey: c, peer: hk), transcript: t)
+        return (host, client, t)
+    }
+
+    @Test func bothSidesDeriveTheSameSession() throws {
+        let s = try handshake(pairKey: Data(repeating: 7, count: 32), clientId: Data(repeating: 1, count: 16))
+        #expect(s.host == s.client)
+        #expect(s.transcript.count == 90)
+        #expect(!Handshake.proofsMatch(s.host.hostProof, s.host.clientProof))
+    }
+
+    @Test func eachHandshakeWithTheSamePairingKeyGetsItsOwnKey() throws {
+        let pairKey = Data(repeating: 7, count: 32), id = Data(repeating: 1, count: 16)
+        let a = try handshake(pairKey: pairKey, clientId: id), b = try handshake(pairKey: pairKey, clientId: id)
+        #expect(a.host.key != b.host.key)
+        #expect(a.host.hostProof != b.host.hostProof)
+    }
+
+    @Test func thePairingKeyAndThePublicTranscriptDoNotOpenASession() throws {
+        let pairKey = Data(repeating: 7, count: 32)
+        let s = try handshake(pairKey: pairKey, clientId: Data(repeating: 1, count: 16))
+        let sealed = try SessionCipher(key: s.host.key).seal(Data("typed password".utf8), dir: .controlToHost, counter: 0)
+        // Everything a recorder with a leaked pairing key holds, put through the same chain in
+        // place of the Diffie-Hellman output it cannot compute, and through the old derivation.
+        let guesses = [
+            Handshake.hkdf(ikm: pairKey, salt: s.transcript, info: "session"),
+            Handshake.hkdf(ikm: s.transcript, salt: pairKey, info: "session"),
+            Handshake.hkdf(ikm: pairKey, salt: s.transcript.suffix(64), info: "oripane-session"),
+        ]
+        for key in guesses {
+            #expect(throws: WireError.authentication) { try SessionCipher(key: key).open(sealed, dir: .controlToHost, counter: 0) }
+        }
+        #expect(try SessionCipher(key: s.client.key).open(sealed, dir: .controlToHost, counter: 0) == Data("typed password".utf8))
+    }
+
+    @Test func theTranscriptBindsTheVersionAndEveryKey() throws {
+        let pairKey = Data(repeating: 7, count: 32), shared = Data(repeating: 9, count: 32)
+        let id = Data(repeating: 1, count: 16), ck = Data(repeating: 2, count: 32), hk = Data(repeating: 3, count: 32)
+        let t = Handshake.transcript(clientId: id, clientKey: ck, hostKey: hk)
+        #expect(t.prefix(10) == Data("oripane v2".utf8))
+        let base = try Handshake.session(pairKey: pairKey, shared: shared, transcript: t)
+        let changed = [
+            Handshake.transcript(clientId: Data(repeating: 4, count: 16), clientKey: ck, hostKey: hk),
+            Handshake.transcript(clientId: id, clientKey: hk, hostKey: ck),
+            Data("oripane v1".utf8) + t.dropFirst(10),
+        ]
+        for other in changed {
+            let s = try Handshake.session(pairKey: pairKey, shared: shared, transcript: other)
+            #expect(s.hostProof != base.hostProof && s.clientProof != base.clientProof && s.key != base.key)
+        }
+    }
+
+    @Test func anExchangeThatContributesNothingIsRefused() {
+        #expect(throws: WireError.self) {
+            try Handshake.session(pairKey: Data(repeating: 7, count: 32), shared: Data(count: 32), transcript: Data())
+        }
     }
 
     @Test func sealedMediaRejectsTamperedHeader() throws {

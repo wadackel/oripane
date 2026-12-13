@@ -1,4 +1,4 @@
-# Oripane protocol v1
+# Oripane protocol v2
 
 The Mac host streams one display to one Android client, over the LAN or a Tailscale tailnet. Two channels:
 
@@ -9,6 +9,30 @@ The Mac host streams one display to one Android client, over the LAN or a Tailsc
 
 All integers are big-endian. `b64` is standard base64 with padding.
 
+## Version
+
+The protocol version is 2. The client sends it as `"v"` in `pair_commit` and `auth_hello`, the host
+sends it in `pair_hostkey`, and the authentication transcript names it. There is no negotiation and
+no fallback: a host that receives any other `v` (or none) answers `{"t":"version_mismatch","v":2}`
+and closes, before any pairing dialog or key exchange, and a client that receives
+`version_mismatch`, or a `pair_hostkey` without `"v":2`, stops and tells the user to update
+Oripane on both sides. The media packets keep their own layout version (=1), which this does not
+change.
+
+Version 1 had no refusal, so the update message is shown only from version 2 on. Between a version
+1 peer and a version 2 peer, on a client's first connection, each side stops without retrying, and:
+
+- a version 1 client against a version 2 host is refused before any pairing dialog, and shows
+  "Couldn't authenticate with the Mac.";
+- a version 2 client pairing with a version 1 host stops at `pair_hostkey` and shows the update
+  message;
+- a version 2 client with a saved pairing against a version 1 host is closed on by the host, which
+  cannot read the new `auth_hello`, and shows "Lost the connection to the Mac."
+
+When one side is updated while a session runs, the client takes the refusal as a session lost and
+reconnects until its reconnect limit, then shows "The Mac didn't come back.", unless it is a
+version 2 client that receives `version_mismatch`, which stops at once.
+
 ## Control framing
 
 Every control message is `u32 length` followed by `length` bytes. Before authentication the bytes are UTF-8 JSON. After `auth_ok` every message is sealed (see Session crypto) and the plaintext is UTF-8 JSON. Every JSON message has a string field `t`.
@@ -17,8 +41,8 @@ Every control message is `u32 length` followed by `length` bytes. Before authent
 
 Numeric comparison with a commitment, so that neither side can choose its key after seeing the other's.
 
-1. C → H `{"t":"pair_commit","v":1,"name":<string>,"commit":b64(SHA256(clientPub))}`
-2. H → C `{"t":"pair_hostkey","hostPub":b64(hostPub)}`
+1. C → H `{"t":"pair_commit","v":2,"name":<string>,"commit":b64(SHA256(clientPub))}`
+2. H → C `{"t":"pair_hostkey","v":2,"hostPub":b64(hostPub)}`
 3. C → H `{"t":"pair_reveal","clientPub":b64(clientPub)}`. The host checks `SHA256(clientPub) == commit`.
 4. Both compute `shared = X25519(own private, peer public)` and
    `sas = u32(SHA256("oripane-sas" ‖ hostPub ‖ clientPub)[0..4]) mod 1_000_000`, shown as 6 digits.
@@ -31,14 +55,32 @@ Numeric comparison with a commitment, so that neither side can choose its key af
 
 ## Authentication (every session)
 
-1. C → H `{"t":"auth_hello","v":1,"clientId":b64,"nonce":b64(32 random)}`
-2. H → C `{"t":"auth_challenge","nonce":b64(32 random),"proof":b64(HMAC-SHA256(pairKey, "host" ‖ cn ‖ hn))}`, or `{"t":"auth_unknown"}` when the client id is not paired.
-3. C → H `{"t":"auth_proof","proof":b64(HMAC-SHA256(pairKey, "client" ‖ cn ‖ hn))}`
+Each side makes a fresh X25519 key pair for every connection (`ck` the client's public key, `hk` the
+host's, 32 raw bytes each) and forgets its private key once the session's secrets are derived.
+
+1. C → H `{"t":"auth_hello","v":2,"clientId":b64(16 bytes),"key":b64(ck)}`
+2. H → C `{"t":"auth_challenge","key":b64(hk),"proof":b64(hostProof)}`, or `{"t":"auth_unknown"}` when the client id is not paired.
+3. C → H `{"t":"auth_proof","proof":b64(clientProof)}`
 4. H → C (sealed from here on) `{"t":"auth_ok","sessionId":<u32>,"hostId":b64(16 bytes),"name":<string>,"tailnet":[<IPv4 string>, …]}`
 
 `hostId` is the host's lasting identity (random, kept in the host's state directory). `name` is the computer name. `tailnet` lists the host's IPv4 addresses in 100.64.0.0/10 on `utun` interfaces at the time of this message, empty without Tailscale. They arrive in the first sealed message, so they come from the authenticated host.
 
-`sessionKey = HKDF-SHA256(ikm: pairKey, salt: cn ‖ hn, info: "oripane-session", 32)`. Proofs are compared in constant time. The client verifies the host's proof before sending its own.
+The secrets come from one HKDF-SHA256 chain:
+
+```
+transcript  = "oripane v2" ‖ clientId(16) ‖ ck(32) ‖ hk(32)        90 bytes, fixed width
+dh          = X25519(own ephemeral private, peer's ephemeral public)  all zero: refused
+prk         = HKDF-Extract(salt: pairKey, ikm: dh)
+hostProof   = HKDF-Expand(prk, info: transcript ‖ "host", 32)
+clientProof = HKDF-Expand(prk, info: transcript ‖ "client", 32)
+sessionKey  = HKDF-Expand(prk, info: transcript ‖ "session", 32)
+```
+
+The host requires `clientId` to be 16 bytes and both keys 32. `hostId` is not in the transcript,
+because a newly paired client first learns it in `auth_ok`. Proofs are compared in constant time.
+The client verifies the host's proof before sending its own. Without `dh`, which needs one of the
+two ephemeral private keys, the pairing key and everything sent in the clear do not give the
+session key.
 
 ## Discovery
 

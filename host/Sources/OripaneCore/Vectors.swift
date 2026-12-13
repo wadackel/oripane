@@ -11,10 +11,15 @@ public enum Vectors {
         let clientPub = clientPriv.publicKey.rawRepresentation
         let shared = try Handshake.sharedSecret(privateKey: hostPriv, peer: clientPub)
         let pairKey = Handshake.pairKey(shared: shared, hostPub: hostPub, clientPub: clientPub)
-        let cn = Data(repeating: 0xC1, count: 32)
-        let hn = Data(repeating: 0xA5, count: 32)
-        let sessionKey = Handshake.sessionKey(pairKey: pairKey, clientNonce: cn, hostNonce: hn)
-        let cipher = SessionCipher(key: sessionKey)
+        let clientId = Data(repeating: 0x5C, count: 16)
+        let clientEphemeral = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: Data(repeating: 0x33, count: 32))
+        let hostEphemeral = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: Data(repeating: 0x44, count: 32))
+        let clientKey = clientEphemeral.publicKey.rawRepresentation
+        let hostKey = hostEphemeral.publicKey.rawRepresentation
+        let ephemeralShared = try Handshake.sharedSecret(privateKey: hostEphemeral, peer: clientKey)
+        let transcript = Handshake.transcript(clientId: clientId, clientKey: clientKey, hostKey: hostKey)
+        let session = try Handshake.session(pairKey: pairKey, shared: ephemeralShared, transcript: transcript)
+        let cipher = SessionCipher(key: session.key)
 
         let controlPlain = Data(#"{"t":"keyframe"}"#.utf8)
         let controlSealed = try cipher.seal(controlPlain, dir: .controlToHost, counter: 3)
@@ -42,11 +47,17 @@ public enum Vectors {
             "shared": shared.hex,
             "sas": Handshake.sas(hostPub: hostPub, clientPub: clientPub),
             "pairKey": pairKey.hex,
-            "clientNonce": cn.hex,
-            "hostNonce": hn.hex,
-            "hostProof": Handshake.proof(pairKey: pairKey, role: "host", clientNonce: cn, hostNonce: hn).hex,
-            "clientProof": Handshake.proof(pairKey: pairKey, role: "client", clientNonce: cn, hostNonce: hn).hex,
-            "sessionKey": sessionKey.hex,
+            "version": Handshake.version,
+            "clientId": clientId.hex,
+            "clientEphemeralPriv": clientEphemeral.rawRepresentation.hex,
+            "hostEphemeralPriv": hostEphemeral.rawRepresentation.hex,
+            "clientKey": clientKey.hex,
+            "hostKey": hostKey.hex,
+            "ephemeralShared": ephemeralShared.hex,
+            "transcript": transcript.hex,
+            "hostProof": session.hostProof.hex,
+            "clientProof": session.clientProof.hex,
+            "sessionKey": session.key.hex,
             "control": ["dir": 2, "counter": 3, "plain": controlPlain.hex, "sealed": controlSealed.hex],
             "frame": ["bytes": frame.hex, "frameId": 7, "groupSize": 2, "captureUs": 123_456_789, "hostUs": 4321],
             "framePackets": packets.map { p -> [String: String] in
