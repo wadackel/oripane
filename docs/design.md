@@ -207,7 +207,11 @@ light screen and a dark one alike.
   part's. The part below is the ground (`bg`) with the trackpad drawn on it as one flat `surface1`
   surface (radius 16), 24 dp in from the sides and the bottom and 16 dp from the crease; the whole
   part takes touches, its margin included. No scroll bands in this posture, above the crease or
-  below it.
+  below it. The switch to the keyboard is a round secondary button (`RoundButton`, the keyboard
+  icon) 12 dp in from the surface's top end corner. With the keyboard up, the part below is the
+  ground alone; the key row keeps its place above the keyboard and ends with a key of the same
+  size holding the trackpad icon, pinned outside the row's scroll. Each button shows what it
+  brings up. A keyboard taller than the part reaches over the video, as on the full screen.
 - **Scroll bands:** the halftone bands stay as shipped (`ScrollBands.kt`): the dots swell in the
   middle and taper to the ends and the inner side. Their ink comes from the video, never the brand.
 

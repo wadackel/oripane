@@ -126,6 +126,29 @@ class StreamScreenshotTest(private val size: FoldSize) {
 
     @Test
     fun halfFoldedStreamAboveTheTrackpad() {
+        halfFolded(keyboard = false)
+        val m = metrics()
+        val switch = compose.onNodeWithContentDescription(TO_KEYBOARD).fetchSemanticsNode().boundsInRoot
+        assertWithMessage("the switch %s in the top end corner of the half below the crease", switch)
+            .that(switch.top > m.h / 2 && switch.bottom < m.h * 3 / 4 && switch.left > m.w * 3 / 4).isTrue()
+        shot("stream_half_folded")
+    }
+
+    @Test
+    fun halfFoldedStreamAboveTheKeyRow() {
+        halfFolded(keyboard = true)
+        val m = metrics()
+        compose.onNodeWithContentDescription(TO_KEYBOARD).assertDoesNotExist()
+        val switch = compose.onNodeWithContentDescription(TO_TRACKPAD).fetchSemanticsNode().boundsInRoot
+        assertWithMessage("the switch back %s at the key row's end", switch).that(switch.right > m.w - 16 * m.d && switch.bottom > m.h * 3 / 4).isTrue()
+        shot("stream_half_folded_keyboard")
+    }
+
+    /**
+     * The half-folded layout with the trackpad below the crease or the [keyboard]'s key row, at the
+     * screen's foot as Robolectric shows no keyboard under it.
+     */
+    private fun halfFolded(keyboard: Boolean) {
         val m = metrics()
         assumeTrue("only the inner screen, on its side, stands half folded", m.w > m.h)
         val corner = MenuCorner.BOTTOM_END
@@ -139,7 +162,7 @@ class StreamScreenshotTest(private val size: FoldSize) {
                     val size = with(LocalDensity.current) { Modifier.size(frameW.toDp(), frameH.toDp()) }
                     Box(size.align(Alignment.Center).background(videoTint))
                 }
-                TrackpadHalf(fold, h) {}
+                TrackpadHalf(fold, h, keyboard = keyboard, onKeyboard = {}) {}
                 Box(videoArea(fold)) {
                     StatusCorner(
                         showDot = true,
@@ -155,9 +178,11 @@ class StreamScreenshotTest(private val size: FoldSize) {
                     )
                     MenuButton(corner, parentWidth = m.w, parentHeight = fold.top.toFloat(), onTap = {}, onCorner = {}, modifier = Modifier.align(corner.alignment()))
                 }
+                if (keyboard) {
+                    KeyRow(ModKeys(), onMod = {}, onKey = { _, _ -> }, onKeyReleased = {}, onTrackpad = {}, modifier = Modifier.align(Alignment.BottomCenter))
+                }
             }
         }
-        shot("stream_half_folded")
     }
 
     @Test

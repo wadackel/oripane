@@ -167,6 +167,12 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
     private var lastCursor: Pair<Float, Float>? = null
     /** The stream screen's size in pixels, which the radial menu keeps inside wherever it was opened from. */
     private var streamArea = IntSize.Zero
+    /**
+     * Whether the keyboard was the last thing shown below the crease during this connection, for the
+     * half-folded layout to bring back: the trackpad first, then whichever was shown last. Closing
+     * the keyboard yourself means the trackpad; a reconnect taking it away does not.
+     */
+    private var keyboardBelowCrease = false
 
     /**
      * The crease the stream screen splits at, while the half-folded layout is on and the window is
@@ -288,6 +294,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         streamUi.newConnection()
         viewport = Viewport()
         lastCursor = null
+        keyboardBelowCrease = false
         closeKeyboard(null)
         connection.start(entry)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
@@ -838,9 +845,11 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
             val widthDp = maxWidth.value
             // Where the keyboard is going, not where its slide has got to: the picture moves once, as it starts.
             val imeTarget = WindowInsets.imeAnimationTarget.getBottom(LocalDensity.current)
-            val keyboardTop = if (streamUi.showKeyboard && imeTarget > 0 && keyRowHeight > 0) height - imeTarget - keyRowHeight else null
             val composeRoom = with(LocalDensity.current) { (PREEDIT_HEIGHT + 16.dp).toPx() }
-            LaunchedEffect(keyboardTop, height) { touchInput?.setKeyboard(keyboardTop, height, composeRoom) }
+            // Half folded, the row covers the video only when it, or the composition over it, reaches above the crease.
+            val keyboardTop = (if (streamUi.showKeyboard && imeTarget > 0 && keyRowHeight > 0) height - imeTarget - keyRowHeight else null)
+                ?.takeIf { it - composeRoom < videoH }?.coerceAtMost(videoH.toFloat())
+            LaunchedEffect(keyboardTop, videoH) { touchInput?.setKeyboard(keyboardTop, videoH.toFloat(), composeRoom) }
             val (frameW, frameH) = fitInside(constraints.maxWidth, videoH, s.width, s.height)
             AndroidView(
                 factory = { ctx -> videoView(ctx) },
@@ -853,8 +862,19 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                 },
             )
             if (fold != null) {
-                TrackpadHalf(fold, constraints.maxHeight) {
+                TrackpadHalf(fold, constraints.maxHeight, keyboard = streamUi.showKeyboard, onKeyboard = streamUi::openKeyboard, enabled = !reconnecting) {
                     AndroidView(factory = { ctx -> trackpadView(ctx) }, modifier = Modifier.fillMaxSize(), onRelease = { closeTrackpad() })
+                }
+            }
+            val halfFoldedNow = fold != null
+            LaunchedEffect(halfFoldedNow, streamUi.showKeyboard) {
+                if (halfFoldedNow && streamUi.showKeyboard) keyboardBelowCrease = true
+            }
+            // Folding again, or the stream coming back from a reconnect, brings back the keyboard left below the crease.
+            LaunchedEffect(halfFoldedNow, reconnecting) {
+                if (halfFoldedNow && !reconnecting && keyboardBelowCrease && !streamUi.showKeyboard) {
+                    log("ui keyboard back below_crease")
+                    streamUi.openKeyboard()
                 }
             }
             // Under the bands, as on the full screen; above the crease when half folded.
@@ -914,8 +934,9 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                     log("ui menu_corner=${c.key}")
                 },
                 modifier = Modifier.align(menuCorner.alignment()),
-                // Half folded, the button stays in the upper half's corner: the keyboard rises from the screen's foot, below the crease.
-                keyBar = keyBarHeight.takeIf { streamUi.showKeyboard && fold == null },
+                keyBar = keyBarHeight.takeIf { streamUi.showKeyboard },
+                // Half folded, the keyboard rises from the screen's foot and lifts the button only once it passes the crease.
+                below = height.toInt() - videoH,
             )
             }
             if (streamUi.showKeyboard) {
@@ -938,6 +959,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                         onKey = ::rowKey,
                         onKeyReleased = { updateModKeys(streamUi.modKeys.afterKey()) },
                         onDrag = { touchInput?.panBy(0f, it) },
+                        onTrackpad = if (fold != null) ({ closeKeyboard("switch") }) else null,
                         modifier = Modifier.onSizeChanged { keyRowHeight = it.height },
                     )
                 }
@@ -1123,12 +1145,15 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
 
     /**
      * Hides the row and the keyboard; [reason] null is a silent reset at a new connection. A
-     * composition is sent when the user closed the keyboard and dropped on a reconnect or a reset,
-     * where nothing shows what it would type into. That happens first, while the field is there.
+     * composition is sent when the user closed the keyboard, by its own close key or by the switch to
+     * the trackpad below the crease, and dropped on a reconnect or a reset, where nothing shows what
+     * it would type into. That happens first, while the field is there.
      */
     private fun closeKeyboard(reason: String?) {
         if (!streamUi.showKeyboard) return
-        keyboardField?.let { if (reason == "close" || reason == "ime_timeout") it.confirm("close") else it.discard("reconnect") }
+        val byUser = reason == "close" || reason == "ime_timeout" || reason == "switch"
+        if (byUser) keyboardBelowCrease = false
+        keyboardField?.let { if (byUser) it.confirm("close") else it.discard("reconnect") }
         keyboardField?.let { (getSystemService(Context.INPUT_METHOD_SERVICE) as InputMethodManager).hideSoftInputFromWindow(it.windowToken, 0) }
         keyboardField = null
         imeWaitingForFocus = false

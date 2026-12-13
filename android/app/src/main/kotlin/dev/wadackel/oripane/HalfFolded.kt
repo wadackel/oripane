@@ -1,7 +1,8 @@
 /**
  * The half-folded layout: when the phone stands half folded with the crease across, like a laptop,
- * the stream takes the part above the crease and a trackpad the part below. What counts as that
- * posture, how long it must hold before the layout follows it, and how the screen splits at it.
+ * the stream takes the part above the crease and a trackpad or the keyboard the part below. What
+ * counts as that posture, how long it must hold before the layout follows it, how the screen splits
+ * at it, and the switch between the trackpad and the keyboard.
  */
 package dev.wadackel.oripane
 
@@ -54,14 +55,23 @@ const val POSTURE_SETTLE_MS = 600L
 fun BoxScope.videoArea(fold: Crease?): Modifier =
     if (fold == null) Modifier.fillMaxSize() else Modifier.align(Alignment.TopStart).pixelRows(0, fold.top)
 
+/** The switch's words for what it brings up, the keyboard or the trackpad, as TalkBack reads them. */
+const val TO_KEYBOARD = "Switch to keyboard"
+const val TO_TRACKPAD = "Switch to trackpad"
+
 /**
- * The part of the stream screen below [fold]'s crease, [height] pixels being the whole screen's: the
- * trackpad's surface drawn on the ground, a little in from the crease and the edges, and [touch]
- * over the whole half. The surface takes no touches; [touch] does.
+ * The part of the stream screen below [fold]'s crease, [height] pixels being the whole screen's.
+ * With the trackpad: its surface drawn on the ground, a little in from the crease and the edges,
+ * [touch] over the whole half, and in the surface's top corner the switch to the keyboard
+ * ([onKeyboard]), off while not [enabled], as the menu's Show keyboard is while reconnecting. The
+ * surface takes no touches; [touch] does. With the [keyboard]: the ground alone, which the system
+ * keyboard and the key row cover from the screen's foot as far as they reach; the switch back is
+ * the row's last key.
  */
 @Composable
-fun BoxScope.TrackpadHalf(fold: Crease, height: Int, touch: @Composable () -> Unit) {
+fun BoxScope.TrackpadHalf(fold: Crease, height: Int, keyboard: Boolean, onKeyboard: () -> Unit, enabled: Boolean = true, touch: @Composable () -> Unit) {
     Box(Modifier.align(Alignment.TopStart).pixelRows(fold.bottom, height - fold.bottom).background(Palette.bg)) {
+        if (keyboard) return@Box
         Box(
             Modifier.fillMaxSize()
                 .padding(start = Space.l, top = Space.m, end = Space.l, bottom = Space.l)
@@ -69,6 +79,8 @@ fun BoxScope.TrackpadHalf(fold: Crease, height: Int, touch: @Composable () -> Un
                 .background(Palette.surface1),
         )
         touch()
+        // Over the touches, which it takes from the trackpad where it sits; its 36 dp circle 12 dp in from the surface's corner.
+        RoundButton(R.drawable.ic_keyboard, TO_KEYBOARD, Modifier.align(Alignment.TopEnd).padding(top = Space.m + Space.xs, end = Space.l + Space.xs), enabled = enabled, onClick = onKeyboard)
     }
 }
 
