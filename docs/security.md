@@ -143,6 +143,9 @@ keyboard:
   this list and ignores any other name; the phone cannot name an app or a command to run.
 - **Change the display**: add a virtual display (Extend and Match), and in Match rearrange the Mac's
   own screen until the session ends.
+- **Keep the Mac's display on.** For as long as a session lasts, the host keeps the display from
+  turning off, so the screen lock that follows display sleep does not start. The phone app disconnects
+  a minute after it goes to the background; from then on the Mac's own sleep and lock settings apply.
 - **Take the session over.** One phone streams at a time; a second paired phone that connects
   replaces the first, which is told not to reconnect.
 

@@ -140,7 +140,7 @@ When folding or rotating changes the screen size, the Mac's virtual display chan
 
 ## Away from home
 
-Run Tailscale on both the Mac and the phone, and leave the Mac running and unlocked.
+Run Tailscale on both the Mac and the phone, and leave the Mac running and unlocked. While a phone is connected, Oripane keeps the Mac's display on, so the screen lock that follows display sleep does not start during use; with no phone connected, the Mac's own sleep and lock settings apply as before.
 
 - **Pair once at home**: pairing can only be approved at the Mac (the app's dialog, or the terminal of `tools/host run`). After one connection on the home LAN, the Mac becomes a saved Mac and the phone remembers its Tailscale address too.
 - **Automatic route**: connecting to a saved Mac uses the LAN when Wi-Fi finds the same Mac, and Tailscale otherwise. When Wi-Fi drops, the phone reconnects over Tailscale; back on the home Wi-Fi with the same Mac found, it reconnects over the LAN (the video pauses for 1–2 seconds when it does).

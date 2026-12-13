@@ -32,6 +32,8 @@ final class StreamHost: Approver {
     private let queue = DispatchQueue(label: "oripane.host")
     private let sendQueue = DispatchQueue(label: "oripane.send", qos: .userInteractive)
     private let awdl = AwdlGuard()
+    /// Held while a session exists, on the host's queue.
+    private let awake = DisplayAwake(name: "Oripane: a phone is connected")
     /// The app's dialog; without one, a request is asked on the terminal.
     var approver: Approver?
     /// Called on the host's queue whenever what the menu shows may have changed.
@@ -282,6 +284,7 @@ final class StreamHost: Approver {
         c.send(["t": "auth_ok", "sessionId": Int(s.id), "hostId": hostId.base64EncodedString(), "name": name, "tailnet": tailnet])
         if awdl.active { c.send(["t": "warn", "code": "awdl", "active": true]) }
         log("session start id=\(s.id) name=\(c.clientName)")
+        awake.hold()
         report()
         watch(s)
     }
@@ -296,6 +299,9 @@ final class StreamHost: Approver {
             guard silent <= 5_000_000 else {
                 log("session timeout id=\(s.id) silent_ms=\(silent / 1000)")
                 s.control.disconnect(reason: "timeout")
+                // Not left to `onDisconnect`: a connection that closed between its proof and
+                // `begin` never calls it, and its session would hold the display awake for good.
+                self.end(s)
                 return
             }
             // Here rather than where frames are sent: a stalled stream must still log its line.
@@ -321,6 +327,10 @@ final class StreamHost: Approver {
         }
         log("session end id=\(s.id) frames=\(s.totalFrames)")
         report()
+        // Looked at once the work under way is done: a phone that replaces another ends the old
+        // session inside `begin`, and a release there would let a display already past its idle
+        // time turn off between the two.
+        queue.async { [self] in if session == nil { awake.release() } }
     }
 
     private func handleControl(_ m: [String: Any], _ s: Session) {
