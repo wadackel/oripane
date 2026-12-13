@@ -158,12 +158,12 @@ keyboard:
   sends back the plain text the clipboard then holds: what was just selected, or, with nothing
   selected, whatever was copied last, in any app. The host sends it only in answer to the phone's
   request, never on its own, and never text a password manager marked as concealed
-  (`org.nspasteboard.ConcealedType`, whose text the host does not even read), anything that is not
-  plain text, or more than 128 KiB. A password copied by an app that does not mark it is sent like
-  any other text. The phone writes to its own clipboard only in answer to a request it made. A
-  host streaming the test pattern (`--source test`), which may pair without asking, reads a
-  pasteboard of its own (`oripane-test`, or the one `ORIPANE_PASTEBOARD` names), never the Mac's
-  clipboard.
+  (`org.nspasteboard.ConcealedType`; text read just before the mark lands is thrown away and read
+  again), anything that is not plain text, or more than 128 KiB. A password copied by an app that
+  does not mark it is sent like any other text. The phone writes to its own clipboard only in
+  answer to a request it made. A host streaming the test pattern (`--source test`), which may pair
+  without asking, reads a pasteboard of its own (`oripane-test`, or the one `ORIPANE_PASTEBOARD`
+  names), never the Mac's clipboard.
 - **Change the display**: add a virtual display (Extend and Match), and in Match rearrange the Mac's
   own screen until the session ends.
 - **Keep the Mac's display on.** For as long as a session lasts, the host keeps the display from
