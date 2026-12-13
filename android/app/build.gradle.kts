@@ -38,6 +38,8 @@ android {
 
     buildFeatures {
         compose = true
+        // BuildConfig.DEBUG keeps the launch extras (test hooks) out of the release build.
+        buildConfig = true
     }
 
     testOptions {

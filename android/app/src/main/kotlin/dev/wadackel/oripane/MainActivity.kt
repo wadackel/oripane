@@ -152,27 +152,32 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
         prefs = Prefs(this)
         // Before the test hooks below, so a hook's rows are never migrated away.
         prefs.migrate()
+        // Every test hook below reads this, never the intent: the launcher activity is exported, so
+        // in the release build any app on the phone could start a session or change settings with
+        // them (docs/security.md, "Test hooks"). tools/emu installs the debug build.
+        val hooks = if (BuildConfig.DEBUG) intent.extras ?: Bundle.EMPTY else Bundle.EMPTY
+        if (!BuildConfig.DEBUG && intent.extras?.isEmpty == false) log("hook ignored build=release")
         // The port hook (below) is read here: the controller takes its port when it is made.
-        val portExtra = @Suppress("DEPRECATION") intent.extras?.get("port")
-        val hookPort = launchPort(intent.hasExtra("port"), portExtra)
-        if (hookPort != null) log("hook port=$hookPort") else if (intent.hasExtra("port")) log("hook port_ignored value=$portExtra")
+        val portExtra = @Suppress("DEPRECATION") hooks.get("port")
+        val hookPort = launchPort(hooks.containsKey("port"), portExtra)
+        if (hookPort != null) log("hook port=$hookPort") else if (hooks.containsKey("port")) log("hook port_ignored value=$portExtra")
         connection = ConnectionController(prefs, this, ::wifiNow, ::currentDisplay, hookPort ?: CONTROL_PORT)
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.attributes.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         watchNetwork()
 
-        // Test hooks: `am start ... [--es set "<key>=<value>,…"] [--es host <ip or name>]
+        // Test hooks, debug build only: `am start ... [--es set "<key>=<value>,…"] [--es host <ip or name>]
         // [--es mode extend|mirror|match] [--es stats true|false] [--es seed macs|nearby|unreachable|stale] [--ez saved true]
         // [--ez connect true] [--ei port <n>]`. `set` writes settings first (Prefs keys; `touch.map.<mode>.<gesture>=…`
         // for one mapping row; `radial.menu=copy+paste+…` for the radial menu's built-in items), so a
         // later `stats` wins over its `showStats`. With `connect`, `saved`
         // connects to the most recently used saved Mac and wins over `host`, which connects as if
         // typed into the address field. `seed` is described at [seed], `port` at [launchPort].
-        intent.getStringExtra("set")?.let { SettingsHook.apply(prefs, it) }
-        intent.getStringExtra("host")?.let { prefs.lastHost = it }
-        intent.getStringExtra("mode")?.let { prefs.mode = it }
-        intent.getStringExtra("stats")?.let { prefs.showStats = it == "true" }
-        intent.getStringExtra("seed")?.let(::seed)
+        hooks.getString("set")?.let { SettingsHook.apply(prefs, it) }
+        hooks.getString("host")?.let { prefs.lastHost = it }
+        hooks.getString("mode")?.let { prefs.mode = it }
+        hooks.getString("stats")?.let { prefs.showStats = it == "true" }
+        hooks.getString("seed")?.let(::seed)
         savedMacs = prefs.savedMacs
         settings = prefs.settings
         mode = prefs.mode
@@ -201,8 +206,8 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                 }
             }
         }
-        if (intent.getBooleanExtra("connect", false)) {
-            if (intent.getBooleanExtra("saved", false)) {
+        if (hooks.getBoolean("connect")) {
+            if (hooks.getBoolean("saved")) {
                 val latest = prefs.savedMacs.maxByOrNull { it.lastUsed }
                 if (latest != null) connect(ConnectionController.Entry.Saved(latest.hostId)) else log("saved none")
             } else if (prefs.lastHost.isNotBlank()) {
