@@ -857,6 +857,13 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                     AndroidView(factory = { ctx -> trackpadView(ctx) }, modifier = Modifier.fillMaxSize(), onRelease = { closeTrackpad() })
                 }
             }
+            // Under the bands, as on the full screen; above the crease when half folded.
+            if (streamUi.awdl.banner) {
+                Box(videoArea(fold)) {
+                    val below = if (awdlBannerBelowCorners(widthDp)) Modifier.padding(top = CORNER_DP.dp) else Modifier
+                    AwdlBanner(onDismiss = streamUi::dismissAwdlBanner, modifier = Modifier.align(Alignment.TopCenter).then(below))
+                }
+            }
             // Under the corners, which take their own touches over the strip.
             streamUi.bands?.let {
                 HalftoneBands(it, settings.scrollBandSize, streamUi.bandTouch, streamUi.bandTouch?.y?.takeIf { streamUi.stripRelocating }, streamUi.bandTint, Modifier.fillMaxSize())
@@ -865,10 +872,6 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
             val note = streamUi.note?.takeIf { settings.showStats || it.always }
             // The corners are the video's: above the crease when half folded.
             Box(videoArea(fold)) {
-            if (streamUi.awdl.banner) {
-                val below = if (awdlBannerBelowCorners(widthDp)) Modifier.padding(top = CORNER_DP.dp) else Modifier
-                AwdlBanner(onDismiss = streamUi::dismissAwdlBanner, modifier = Modifier.align(Alignment.TopCenter).then(below))
-            }
             // A reconnect keeps the dot open for as long as it lasts; its route names the note once it is back.
             var lastRoute by remember { mutableStateOf<String?>(null) }
             LaunchedEffect(state) {
@@ -911,7 +914,7 @@ class MainActivity : ComponentActivity(), ConnectionController.Ui {
                     log("ui menu_corner=${c.key}")
                 },
                 modifier = Modifier.align(menuCorner.alignment()),
-                // Half folded, the keyboard opens over the trackpad below the crease, away from the corners.
+                // Half folded, the button stays in the upper half's corner: the keyboard rises from the screen's foot, below the crease.
                 keyBar = keyBarHeight.takeIf { streamUi.showKeyboard && fold == null },
             )
             }
