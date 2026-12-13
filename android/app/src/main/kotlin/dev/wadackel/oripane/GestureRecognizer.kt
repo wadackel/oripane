@@ -53,6 +53,10 @@ import kotlin.math.pow
  * is ignored until all lift. Held still, the side band is moved by the finger instead, and scrolls
  * nothing. With [inertia], a scroll from a band or from two fingers glides on after the lift,
  * slowing down, until it fades or the next touch lands.
+ *
+ * A trackpad [apart] from the video, as below the crease of the half-folded layout, takes its
+ * touches in the frame's pixels as well, but nothing under the fingers is on the video there: a
+ * pinch, or a double tap and hold that zooms, zooms about the cursor instead.
  */
 class GestureRecognizer(
     private val mode: TouchMode,
@@ -65,6 +69,7 @@ class GestureRecognizer(
     private val doubleTapSlop: Float,
     /** Pixels per dp. */
     private val density: Float,
+    private val apart: Boolean = false,
 ) {
     enum class Kind { DOWN, POINTER_DOWN, MOVE, POINTER_UP, UP, CANCEL }
 
@@ -149,6 +154,9 @@ class GestureRecognizer(
     /** The video point a double tap and hold zooms about, which stays under the second tap. */
     private var holdAtX = 0f
     private var holdAtY = 0f
+    /** Where on the frame the video point the hold zooms about stays. */
+    private var holdPxX = 0f
+    private var holdPxY = 0f
     /** The finger that last landed first, and the one a double tap and hold follows. */
     private var touchFinger = -1
     private var holdFinger = -1
@@ -579,8 +587,17 @@ class GestureRecognizer(
         phase = if (action == GestureAction.Zoom) Phase.HOLD_ZOOM else Phase.HOLD_SCROLL
         holdFinger = touchFinger
         lastTap = null
-        holdAtX = vx(downX)
-        holdAtY = vy(downY)
+        if (apart) {
+            holdAtX = cursorX
+            holdAtY = cursorY
+            holdPxX = placement.x.toPixel(cursorX, viewport.zoom, viewport.left)
+            holdPxY = placement.y.toPixel(cursorY, viewport.zoom, viewport.top)
+        } else {
+            holdAtX = vx(downX)
+            holdAtY = vy(downY)
+            holdPxX = downX
+            holdPxY = downY
+        }
         recent.clear()
         recent += Sent(time, 0f, 0f)
         track(f, time)
@@ -602,7 +619,7 @@ class GestureRecognizer(
         }
         if (placement.frameW > 0f && placement.frameH > 0f) {
             val zoom = (viewport.zoom * 2f.pow(dy / (DTH_ZOOM_DP * density))).coerceIn(1f, placement.maxZoom)
-            viewport = zoomedAbout(holdAtX, holdAtY, downX, downY, zoom)
+            viewport = zoomedAbout(holdAtX, holdAtY, holdPxX, holdPxY, zoom)
         }
         return null
     }
@@ -707,11 +724,19 @@ class GestureRecognizer(
         centerY = cy
     }
 
-    /** Zooms by the gap's change, keeping the video point under the fingers' centre in place as far as the placement allows. */
+    /**
+     * Zooms by the gap's change, keeping the video point under the fingers' centre, or under the
+     * cursor for a trackpad [apart], in place as far as the placement allows.
+     */
     private fun pinch(cx: Float, cy: Float, d: Float) {
         if (pinchDistance > 0f && d > 0f && placement.frameW > 0f && placement.frameH > 0f) {
             val zoom = (viewport.zoom * d / pinchDistance).coerceIn(1f, placement.maxZoom)
-            viewport = zoomedAbout(vx(cx), vy(cy), cx, cy, zoom)
+            viewport = if (apart) {
+                val v = viewport
+                zoomedAbout(cursorX, cursorY, placement.x.toPixel(cursorX, v.zoom, v.left), placement.y.toPixel(cursorY, v.zoom, v.top), zoom)
+            } else {
+                zoomedAbout(vx(cx), vy(cy), cx, cy, zoom)
+            }
         }
         pinchDistance = d
     }

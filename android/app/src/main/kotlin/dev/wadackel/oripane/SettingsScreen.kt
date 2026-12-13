@@ -116,6 +116,10 @@ private const val INCOGNITO_NOTE = "The keyboard does not learn what you type."
 private fun CursorSpeedRow(s: Settings, p: PaddingValues, onChange: (SpeedStep) -> Unit) =
     SpeedRow("Cursor speed", s.cursorSpeed, SpeedStep::cursorFactor, note = CURSOR_NOTE, modifier = Modifier.padding(p), onChange = onChange)
 
+/** The half-folded layout's switch, on the Video page and in the live settings alike. */
+@Composable
+private fun HalfFoldedRow(s: Settings, p: PaddingValues, onChange: (Boolean) -> Unit) = SwitchRow("Half-folded layout", s.halfFoldedLayout, p, onCheckedChange = onChange)
+
 /**
  * The scrolling groups, the same on the Scrolling page and in the live settings, where [named]
  * headings say they are about scrolling: the live settings have other groups beside them.
@@ -154,6 +158,7 @@ fun liveSettingGroups(s: Settings, set: (Settings, String) -> Unit): List<Settin
         "Video",
         listOf(
             { p -> SwitchRow("Show latency", s.showStats, p) { set(s.copy(showStats = it), "showStats=$it") } },
+            { p -> HalfFoldedRow(s, p) { set(s.copy(halfFoldedLayout = it), "layout.halfFolded=$it") } },
             { p -> Choices("Data saver", dataSaverOptions, s.dataSaver, modifier = Modifier.padding(p)) { set(s.copy(dataSaver = it), "dataSaver=${it.key}") } },
         ),
     ),
@@ -180,6 +185,7 @@ private fun sectionGroups(section: SettingsSection, s: Settings, onChange: (Sett
                     { p -> Choices("Data saver", dataSaverOptions, s.dataSaver, note = "Auto turns it on when not on Wi-Fi.", modifier = Modifier.padding(p)) { onChange(s.copy(dataSaver = it)) } },
                     { p -> Choices("Display size", listOf(2.0 to "Larger text", 1.5 to "More space"), s.uiScale, modifier = Modifier.padding(p)) { onChange(s.copy(uiScale = it)) } },
                     { p -> SwitchRow("Show latency", s.showStats, p) { onChange(s.copy(showStats = it)) } },
+                    { p -> HalfFoldedRow(s, p) { onChange(s.copy(halfFoldedLayout = it)) } },
                 ),
             ),
         )

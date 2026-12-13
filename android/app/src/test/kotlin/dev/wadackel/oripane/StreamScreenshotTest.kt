@@ -3,10 +3,13 @@ package dev.wadackel.oripane
 import android.content.Context
 import android.view.KeyEvent
 import androidx.activity.ComponentActivity
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -16,6 +19,7 @@ import androidx.compose.ui.BiasAlignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -27,6 +31,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.dp
 import androidx.test.core.app.ApplicationProvider
 import com.google.common.truth.Truth.assertWithMessage
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -117,6 +122,42 @@ class StreamScreenshotTest(private val size: FoldSize) {
         val half = VERTICAL_BAND_DP / 2 * m.d
         val halfH = HORIZONTAL_BAND_DP / 2 * m.d
         return ScrollBands(ScrollStrip.RIGHT, lane, lane.copy(top = m.h / 2 - half, bottom = m.h / 2 + half), StripArea(m.w / 2 - halfH, m.h - TouchInput.STRIP_WIDTH_DP * m.d, m.w / 2 + halfH, m.h))
+    }
+
+    @Test
+    fun halfFoldedStreamAboveTheTrackpad() {
+        val m = metrics()
+        assumeTrue("only the inner screen, on its side, stands half folded", m.w > m.h)
+        val corner = MenuCorner.BOTTOM_END
+        compose.setContent {
+            StreamFrame {
+                val h = constraints.maxHeight
+                val fold = Crease(top = h / 2, bottom = h / 2, windowHeight = h)
+                // The video's place, letterboxed in the half above the crease as StreamScreen fits it.
+                val (frameW, frameH) = fitInside(constraints.maxWidth, fold.top, streaming.width, streaming.height)
+                Box(videoArea(fold)) {
+                    val size = with(LocalDensity.current) { Modifier.size(frameW.toDp(), frameH.toDp()) }
+                    Box(size.align(Alignment.Center).background(videoTint))
+                }
+                TrackpadHalf(fold, h) {}
+                Box(videoArea(fold)) {
+                    StatusCorner(
+                        showDot = true,
+                        color = StatusColor.GREEN,
+                        note = null,
+                        waiting = false,
+                        expanded = false,
+                        details = null,
+                        awdlMark = false,
+                        onToggle = {},
+                        onMark = {},
+                        modifier = Modifier.align(corner.opposite.alignment()),
+                    )
+                    MenuButton(corner, parentWidth = m.w, parentHeight = fold.top.toFloat(), onTap = {}, onCorner = {}, modifier = Modifier.align(corner.alignment()))
+                }
+            }
+        }
+        shot("stream_half_folded")
     }
 
     @Test

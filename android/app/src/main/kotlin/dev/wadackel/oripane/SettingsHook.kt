@@ -35,6 +35,7 @@ object SettingsHook {
         SettingKeys.SCROLL_BAND_SIZE to BandSize.entries.map { it.key },
         SettingKeys.SCROLL_INERTIA to listOf("true", "false"),
         SettingKeys.INCOGNITO_KEYBOARD to listOf("true", "false"),
+        SettingKeys.HALF_FOLDED_LAYOUT to listOf("true", "false"),
         SettingKeys.SHOW_STATS to listOf("true", "false"),
         MenuCorner.KEY to MenuCorner.entries.map { it.key },
     )

@@ -24,8 +24,9 @@ class GestureRecognizerTest {
         speed: SpeedStep = SpeedStep.default,
         scroll: ScrollSetting = ScrollSetting(),
         shared: Map<Gesture, GestureAction> = emptyMap(),
+        apart: Boolean = false,
     ) {
-        r = GestureRecognizer(mode, shared.entries.fold(map) { m, (g, a) -> m.with(g, a) }, speed, scroll, slop = 10f, doubleTapSlop = 100f, density = 1f)
+        r = GestureRecognizer(mode, shared.entries.fold(map) { m, (g, a) -> m.with(g, a) }, speed, scroll, slop = 10f, doubleTapSlop = 100f, density = 1f, apart = apart)
         r.setViewSize(1000, 2000)
         sent.clear()
         viewports.clear()
@@ -892,6 +893,35 @@ class GestureRecognizerTest {
         touch(Kind.MOVE, 60, 400f to 1000f, 700f to 1000f)
         assertThat(r.viewport.zoom).isWithin(1e-4f).of(1.5f)
         assertThat(sent.filterIsInstance<InputEvent.Scroll>()).isEmpty()
+    }
+
+    @Test
+    fun aTrackpadApartFromTheVideoZoomsAboutTheCursorNotTheFingers() {
+        make(TouchMode.TRACKPAD, apart = true)
+        r.setCursor(0.25f, 0.25f)
+        // Below the 1000 x 2000 frame, as the trackpad under the crease is.
+        touch(Kind.DOWN, 0, 400f to 2600f)
+        touch(Kind.POINTER_DOWN, 20, 400f to 2600f, 600f to 2600f)
+        touch(Kind.MOVE, 40, 400f to 2600f, 700f to 2600f)
+        val v = r.viewport
+        assertThat(v.zoom).isWithin(1e-4f).of(1.5f)
+        // The cursor's point stays where it showed: 250 px across and 500 px down the frame.
+        assertThat((0.25f - v.left) * v.zoom * 1000f).isWithin(1e-2f).of(250f)
+        assertThat((0.25f - v.top) * v.zoom * 2000f).isWithin(1e-2f).of(500f)
+    }
+
+    @Test
+    fun aTrackpadApartFromTheVideoHoldZoomsAboutTheCursor() {
+        make(TouchMode.TRACKPAD, TouchMap.defaults(TouchMode.TRACKPAD).with(Gesture.DOUBLE_TAP_HOLD, GestureAction.Zoom), apart = true)
+        r.setCursor(0.75f, 0.25f)
+        tap(0, 500f, 2600f, 60)
+        touch(Kind.DOWN, 150, 500f to 2600f)
+        touch(Kind.MOVE, 350, 500f to 2700f)
+        touch(Kind.MOVE, 400, 500f to 2700f + GestureRecognizer.DTH_ZOOM_DP)
+        val v = r.viewport
+        assertThat(v.zoom).isWithin(1e-4f).of(2f)
+        assertThat((0.75f - v.left) * v.zoom * 1000f).isWithin(1e-2f).of(750f)
+        assertThat((0.25f - v.top) * v.zoom * 2000f).isWithin(1e-2f).of(500f)
     }
 
     @Test

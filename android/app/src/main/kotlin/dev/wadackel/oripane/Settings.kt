@@ -222,6 +222,8 @@ data class Settings(
     val scrollInertia: Boolean = true,
     /** Asks the soft keyboard not to learn from what is typed (`IME_FLAG_NO_PERSONALIZED_LEARNING`). */
     val incognitoKeyboard: Boolean = false,
+    /** Half folded with the crease across, the Mac shows above the crease and a trackpad takes the half below. */
+    val halfFoldedLayout: Boolean = true,
     val showStats: Boolean = true,
 ) {
     val map get() = mapFor(touchMode)
@@ -278,6 +280,7 @@ object SettingKeys {
     const val SCROLL_BAND_SIZE = "scroll.band.size"
     const val SCROLL_INERTIA = "scroll.inertia"
     const val INCOGNITO_KEYBOARD = "keyboard.incognito"
+    const val HALF_FOLDED_LAYOUT = "layout.halfFolded"
     const val SHOW_STATS = "showStats"
 
     /** Every key but `showStats` (a boolean in `Prefs`) as the string it is stored as. */
@@ -301,6 +304,7 @@ object SettingKeys {
         SCROLL_BAND_SIZE to s.scrollBandSize.key,
         SCROLL_INERTIA to s.scrollInertia.toString(),
         INCOGNITO_KEYBOARD to s.incognitoKeyboard.toString(),
+        HALF_FOLDED_LAYOUT to s.halfFoldedLayout.toString(),
         SHOW_STATS to s.showStats.toString(),
     )
 
@@ -330,6 +334,7 @@ object SettingKeys {
             scrollBandSize = BandSize.entries.firstOrNull { it.key == get(SCROLL_BAND_SIZE) } ?: d.scrollBandSize,
             scrollInertia = boolOn(SCROLL_INERTIA),
             incognitoKeyboard = bool(INCOGNITO_KEYBOARD),
+            halfFoldedLayout = boolOn(HALF_FOLDED_LAYOUT),
             showStats = showStats,
         )
     }

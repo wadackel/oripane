@@ -23,6 +23,11 @@ import kotlin.math.abs
  * measured from [view], the frame the video fills at 1x. Zoomed, the video spreads over the parent
  * too, so the recognizer gets both: the frame's size and where it sits on the screen. While the soft
  * keyboard is up ([setKeyboard]) the screen ends at its key row, and the scroll bands move above it.
+ *
+ * With a [surface], the trackpad below the crease of the half-folded layout, touches arrive in the
+ * surface's coordinates instead and are moved to the frame's; the frame still gives the cursor its
+ * scale and the viewport its bounds. That trackpad has no scroll bands and leaves the system
+ * gesture exclusion to the input over the video.
  */
 class TouchInput(
     private val view: View,
@@ -37,6 +42,7 @@ class TouchInput(
     private val onStrip: (GestureEvent) -> Unit = {},
     /** Where the scroll bands now are, in the parent's coordinates; null when there are none. */
     private val onStripArea: (ScrollBands?) -> Unit = {},
+    private val surface: View? = null,
     private val send: (InputEvent) -> Unit,
 ) {
     private val config = ViewConfiguration.get(view.context)
@@ -64,12 +70,30 @@ class TouchInput(
 
     val viewport get() = recognizer.viewport
 
+    // A fold or a new video size moves the frame or resizes the screen without a touch to notice it.
+    private val relayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> place() }
+
     init {
-        // A fold or a new video size moves the frame or resizes the screen without a touch to notice it.
-        val relayout = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> place() }
         view.addOnLayoutChangeListener(relayout)
         (view.parent as? View)?.addOnLayoutChangeListener(relayout)
     }
+
+    /**
+     * This input goes, while the views it was given stay: a button it holds goes up, its timer and
+     * its layout listeners go, and it sends nothing more.
+     */
+    fun close() {
+        emit(recognizer.release())
+        view.removeCallbacks(timer)
+        view.removeOnLayoutChangeListener(relayout)
+        (view.parent as? View)?.removeOnLayoutChangeListener(relayout)
+    }
+
+    /** The Mac's cursor moved by another input on the same video; a trackpad cursor here follows it. */
+    fun setCursor(x: Float, y: Float) = recognizer.setCursor(x, y)
+
+    /** Another input on the same video changed the viewport; this one takes it without reporting it back. */
+    fun matchViewport(v: Viewport) = recognizer.setViewport(v)
 
     private fun recognizer(s: Settings) = GestureRecognizer(
         mode = s.touchMode,
@@ -79,6 +103,7 @@ class TouchInput(
         slop = config.scaledTouchSlop.toFloat(),
         doubleTapSlop = config.scaledDoubleTapSlop.toFloat(),
         density = view.resources.displayMetrics.density,
+        apart = surface != null,
     ).also { it.inertia = s.scrollInertia }
 
     /**
@@ -183,6 +208,7 @@ class TouchInput(
      * may exclude. The recognizer gets them in the frame's pixels, the screen in the parent's.
      */
     private fun placeStrip() {
+        if (surface != null) return
         val screen = view.parent as? View
         val bands = bandsIn(screen)
         recognizer.strip = bands?.vertical?.let(::inFrame)
@@ -235,11 +261,17 @@ class TouchInput(
 
     fun onGeneric(e: MotionEvent): Boolean = inFrame(e, ::generic)
 
-    /** [handle] gets [e] moved from the parent's coordinates to the frame's, history included. */
+    /** [handle] gets [e] moved from the parent's coordinates, or the [surface]'s, to the frame's, history included. */
     private fun inFrame(e: MotionEvent, handle: (MotionEvent) -> Boolean): Boolean {
         val local = MotionEvent.obtain(e)
         try {
-            local.offsetLocation(-view.left.toFloat(), -view.top.toFloat())
+            if (surface != null) {
+                val at = IntArray(2).also(surface::getLocationInWindow)
+                val frame = IntArray(2).also(view::getLocationInWindow)
+                local.offsetLocation((at[0] - frame[0]).toFloat(), (at[1] - frame[1]).toFloat())
+            } else {
+                local.offsetLocation(-view.left.toFloat(), -view.top.toFloat())
+            }
             return handle(local)
         } finally {
             local.recycle()

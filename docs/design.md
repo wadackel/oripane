@@ -203,6 +203,11 @@ light screen and a dark one alike.
 - **Key row:** a `surface1` bar above the soft keyboard with the 1 px top highlight; its keys are
   48 × 40 dp. A part that can be dragged as a whole, as the row moves the video, says so with a grip:
   a 28 × 3 dp `textFaint` pill centred on its top edge, inside its padding and clear of what it holds.
+- **Half-folded layout:** the video takes the part above the crease and the corners are that
+  part's. The part below is the ground (`bg`) with the trackpad drawn on it as one flat `surface1`
+  surface (radius 16), 24 dp in from the sides and the bottom and 16 dp from the crease; the whole
+  part takes touches, its margin included. No scroll bands in this posture, above the crease or
+  below it.
 - **Scroll bands:** the halftone bands stay as shipped (`ScrollBands.kt`): the dots swell in the
   middle and taper to the ends and the inner side. Their ink comes from the video, never the brand.
 
