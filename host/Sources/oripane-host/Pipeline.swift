@@ -51,7 +51,8 @@ final class Pipeline {
             mode = "test"
             (streamW, streamH) = (even(Double(clientWidth) * scale), even(Double(clientHeight) * scale))
         } else if mode != "mirror" {
-            // Match: the session sized the display and made the main display mirror it. Configuring
+            // Match: the session sized the display and made the main display mirror it, unless the
+            // virtual display is the only one and so the main display itself. Configuring
             // it again would switch modes on a display in a mirror set, which was never tried.
             guard let d = virtualDisplay,
                   mode == "match" ? d.waitUntilOnline() : d.configure(pixelWidth: virtualPixels.width, pixelHeight: virtualPixels.height, refreshRate: Double(fps), hiDPI: true)

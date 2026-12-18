@@ -155,7 +155,7 @@ import Testing
             "--auto-approve", "--dry-run-input", "--no-bonjour",
             "--host", "--width", "--height", "--seconds", "--out", "--state", "--resize", "--codecs", "--input",
             "-h, --help",
-            "ORIPANE_STATE_DIR", "ORIPANE_FAKE_STREAM_FAILURE", "ORIPANE_FAKE_MATCH", "ORIPANE_FAKE_AWDL",
+            "ORIPANE_STATE_DIR", "ORIPANE_FAKE_STREAM_FAILURE", "ORIPANE_FAKE_MATCH", "ORIPANE_FAKE_HEADLESS", "ORIPANE_FAKE_AWDL",
             "ORIPANE_FAKE_VERSION", "ORIPANE_PASTEBOARD",
         ]
         for name in names { #expect(HostCommandLine.usage.contains(name), "\(name)") }

@@ -427,6 +427,41 @@ import Testing
     }
 }
 
+@Suite struct MatchTargetTests {
+    @Test func aPhysicalMainDisplayMirrorsTheVirtualOne() {
+        #expect(MatchTarget.decide(main: 1, virtual: 157, mainIsOwned: false, mainMirrored: false) == .mirror(1))
+    }
+
+    @Test func matchWithNoOtherDisplayStreamsTheVirtualDisplayAsItIs() {
+        #expect(MatchTarget.decide(main: 157, virtual: 157, mainIsOwned: true, mainMirrored: false) == .headless)
+    }
+
+    @Test func aMainDisplayAlreadyInAMirrorSetIsNotMirroredAgain() {
+        #expect(MatchTarget.decide(main: 1, virtual: 157, mainIsOwned: false, mainMirrored: true) == .unavailable("mirrored"))
+        // The master of a mirror set is the main display: a virtual display still mirrored is no headless Mac.
+        #expect(MatchTarget.decide(main: 157, virtual: 157, mainIsOwned: true, mainMirrored: true) == .unavailable("mirrored"))
+    }
+
+    @Test func anotherVirtualDisplayOfThisHostIsNeverMirrored() {
+        #expect(MatchTarget.decide(main: 150, virtual: 157, mainIsOwned: true, mainMirrored: false) == .unavailable("virtual"))
+    }
+
+    @Test func theFakeSwitchForcesHeadlessWithAMonitorOn() {
+        #expect(MatchTarget.decide(main: 1, virtual: 157, mainIsOwned: false, mainMirrored: false, fakeHeadless: true) == .headless)
+        #expect(MatchTarget.fakeHeadless(environment: ["ORIPANE_FAKE_HEADLESS": "1"]))
+        #expect(!MatchTarget.fakeHeadless(environment: ["ORIPANE_FAKE_HEADLESS": "0"]))
+        #expect(!MatchTarget.fakeHeadless(environment: [:]))
+    }
+
+    @Test func endingMatchUnmirrorsWhateverMirrorsTheVirtualDisplayNow() {
+        // Display 1 matched first, went offline and is no longer listed; display 2 mirrors it now.
+        let online: [(id: UInt32, mirrorOf: UInt32)] = [(2, 157), (3, 0), (157, 0)]
+        #expect(MatchTarget.mirroring(157, online: online) == [2])
+        #expect(MatchTarget.mirroring(157, online: [(157, 0)]).isEmpty)
+        #expect(MatchTarget.mirroring(157, online: [(1, 158), (157, 0)]).isEmpty)
+    }
+}
+
 @Suite struct InputSequenceTests {
     private func input(_ seq: UInt32) -> SequencedInput { SequencedInput(seq: seq, event: .pointer(action: .move, x: 0.5, y: 0.5)) }
 
