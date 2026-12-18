@@ -55,13 +55,13 @@ too, also fails on text that breaks inside a word or is cut off without "…", a
 tests draw each screen again at the largest font and display sizes for that check alone
 (`TextWhole.kt`): a known case goes in its `knownText` list with an issue and an end date.
 
-CI splits this by cost. A pull request that touches `android/`, `spec/` or `LICENSE` runs the Kotlin tests
-and the debug APK build on Linux (`.github/workflows/android.yml`); a push to `main` that touches
-them runs the same job to refresh the Gradle cache the pull requests read. A push to `main` that
-touches `host/`, `spec/`, the flake or `tools/test` runs `tools/test` on a macOS runner
-(`.github/workflows/test.yml`), so a Swift failure shows up after the merge. Run `tools/test`
-yourself before merging a change to `host/` or `android/`; after merging one to `host/`, check
-that push's run with `gh run list --workflow test.yml`.
+CI splits this by what a change touches. A pull request that touches `android/`, `spec/` or
+`LICENSE` runs the Kotlin tests and the debug APK build on Linux (`.github/workflows/android.yml`).
+A pull request that touches `host/`, `spec/`, the flake or `tools/test` runs `tools/test` on a
+macOS runner (`.github/workflows/test.yml`). A push to `main` runs both again, which refreshes the
+Gradle cache the pull requests read. A change to `host/` alone needs no local `tools/test` before
+merging, since the pull request's run is the same check; run it yourself before merging a change
+to `android/`, because only a local run compares the screenshots.
 
 For the running system, start with the emulator and a test host, which leave the owner's
 Oripane.app alone. The scripts are `tools/emu`, `tools/eadb` (adb that reaches only the
