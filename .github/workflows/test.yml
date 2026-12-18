@@ -1,6 +1,16 @@
 name: test
 
+# The push to main keeps the Gradle cache that pull requests read and catches two pull requests
+# that pass alone but break together.
 on:
+  pull_request:
+    paths:
+      - host/**
+      - spec/**
+      - flake.nix
+      - flake.lock
+      - tools/test
+      - .github/workflows/test.yml
   push:
     branches: [main]
     paths:
@@ -20,7 +30,6 @@ permissions:
 
 jobs:
   test:
-    # A hosted macOS minute costs ten times a Linux one, so this runs after the merge, not per PR.
     # The host links CryptoKit and the macOS media frameworks, and the flake is darwin-only. The
     # image's Android SDK sits at the devShell's default ANDROID_HOME, so no SDK setup step.
     runs-on: macos-15

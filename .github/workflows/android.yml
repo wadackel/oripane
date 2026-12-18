@@ -2,7 +2,7 @@ name: android
 
 # The push to main is here for the Gradle cache, not for another test run: a pull request can read
 # only caches written on its own ref or on main, so with no run on main every new pull request
-# built cold. Kept apart from test.yml so an Android change does not start the macOS job.
+# built cold. Kept apart from test.yml, which needs macOS, so an Android change runs on Linux alone.
 on:
   pull_request:
     paths:
