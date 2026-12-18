@@ -479,19 +479,33 @@ final class StreamHost: Approver {
                     }
                 }
                 if used == "match", usesVirtual {
-                    // A mirroring `unmatch` could not end keeps its display; otherwise the main display
-                    // is the physical one again. Still mirrored, another mirror would only stack changes.
-                    let physical = s.matchedDisplay ?? CGMainDisplayID()
                     let virtualID = s.virtualDisplay!.displayID
                     var failure: String?
-                    if physical == virtualID || CGDisplayIsInMirrorSet(physical) != 0 {
+                    var physical = "-"
+                    // A mirroring `unmatch` could not end: configured under it, the main display
+                    // dropped to 800x600, and another mirror would only stack changes.
+                    if !VirtualDisplay.mirroring(virtualID).isEmpty {
                         failure = "mirrored"
                     } else if !s.virtualDisplay!.configure(pixelWidth: pixels.width, pixelHeight: pixels.height, refreshRate: Double(req.fps), hiDPI: true) {
                         failure = "configure"
                     } else {
-                        // Set before trying: a refused configuration may still have been applied.
-                        s.matchedDisplay = physical
-                        if !VirtualDisplay.mirror(physical, of: virtualID) { failure = "mirror" }
+                        // Read once configured: the main display is ours as soon as it is the only one.
+                        let main = CGMainDisplayID()
+                        let target = MatchTarget.decide(
+                            main: main, virtual: virtualID, mainIsOwned: VirtualDisplay.isOwned(main),
+                            mainMirrored: CGDisplayIsInMirrorSet(main) != 0,
+                            fakeHeadless: MatchTarget.fakeHeadless(environment: ProcessInfo.processInfo.environment)
+                        )
+                        log("display match_target target=\(target.name) displays=\(VirtualDisplay.describeOnline())")
+                        switch target {
+                        case .headless:
+                            break
+                        case let .mirror(id):
+                            physical = "\(id)"
+                            if !VirtualDisplay.mirror(id, of: virtualID) { failure = "mirror" }
+                        case let .unavailable(reason):
+                            failure = reason
+                        }
                     }
                     if let failure {
                         log("display match_unavailable physical=\(physical) virtual=\(virtualID) reason=\(failure)")
@@ -595,17 +609,16 @@ final class StreamHost: Approver {
         "fake": "ORIPANE_FAKE_STREAM_FAILURE",
     ]
 
-    /// Ends the main display's mirroring of the session's virtual display, if it still does.
-    /// Runs on the pipeline chain only, like every other display change. A failure keeps
-    /// `matchedDisplay`, so the next call tries again.
+    /// Ends the mirroring of the session's virtual display by every display that mirrors it now.
+    /// Runs on the pipeline chain only, like every other display change. A display it could not
+    /// unmirror still mirrors, so the next call finds it again.
     private func unmatch(_ s: Session) {
-        guard let id = s.matchedDisplay else { return }
-        // Ending a mirror that is not there brings no notification, only the wait's full timeout.
-        if CGDisplayIsInMirrorSet(id) != 0, !VirtualDisplay.mirror(id, of: kCGNullDirectDisplay) {
+        guard let v = s.virtualDisplay?.displayID else { return }
+        // Only the ones that mirror: ending a mirror that is not there brings no notification,
+        // only the wait's full timeout.
+        for id in VirtualDisplay.mirroring(v) where !VirtualDisplay.mirror(id, of: kCGNullDirectDisplay) {
             log("display unmatch_failed physical=\(id)")
-            return
         }
-        s.matchedDisplay = nil
     }
 
     /// Points the rate controller at the session's limit; `--bitrate` keeps its fixed value.
@@ -710,10 +723,6 @@ final class Session {
     /// Lives while the session extends or matches the Mac's desktop, and is only touched from the
     /// host's pipeline chain: switching to mirror releases it, switching back creates it again.
     var virtualDisplay: VirtualDisplay?
-    /// The physical display that mirrors `virtualDisplay` in match mode. While it mirrors,
-    /// `CGMainDisplayID()` names the virtual display, so this is what ends the mirroring.
-    /// Pipeline chain only, as `virtualDisplay`: `end` must see what a chained change set.
-    var matchedDisplay: CGDirectDisplayID?
     /// Match failed once in this session; later `display` messages stream mirror. Pipeline chain only.
     var matchFailed = false
     var packetizer = Packetizer()

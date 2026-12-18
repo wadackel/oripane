@@ -1,6 +1,7 @@
 import CVirtualDisplay
 import CoreGraphics
 import Foundation
+import OripaneCore
 
 /// A display that exists only while this object lives. Created once per session with room for
 /// any orientation, then resized in place: destroying a virtual display while WindowServer is
@@ -190,6 +191,35 @@ extension VirtualDisplay {
         guard CGCompleteDisplayConfiguration(config, .forSession) == .success else { return false }
         settled.wait()
         return true
+    }
+
+    /// Every display CoreGraphics lists as online, including the ones in a mirror set, which the
+    /// active list leaves out.
+    static func online() -> [CGDirectDisplayID] {
+        var n: UInt32 = 0
+        guard CGGetOnlineDisplayList(0, nil, &n) == .success, n > 0 else { return [] }
+        var ids = [CGDirectDisplayID](repeating: 0, count: Int(n))
+        guard CGGetOnlineDisplayList(n, &ids, &n) == .success else { return [] }
+        return Array(ids.prefix(Int(n)))
+    }
+
+    /// The online displays that mirror `master` now.
+    static func mirroring(_ master: CGDirectDisplayID) -> [CGDirectDisplayID] {
+        MatchTarget.mirroring(master, online: online().map { ($0, CGDisplayMirrorsDisplay($0)) })
+    }
+
+    /// One `id:vendor:model:flags` per online display, for the log: macOS puts up a placeholder
+    /// (vendor `756e6b6e`) when the last monitor goes, and only this tells it from a real one.
+    static func describeOnline() -> String {
+        let main = CGMainDisplayID()
+        return online().map { id in
+            var flags: [String] = []
+            if id == main { flags.append("main") }
+            if isOwned(id) { flags.append("ours") }
+            let master = CGDisplayMirrorsDisplay(id)
+            if master != kCGNullDirectDisplay { flags.append("mirrors=\(master)") }
+            return "\(id):\(String(CGDisplayVendorNumber(id), radix: 16)):\(String(CGDisplayModelNumber(id), radix: 16)):\(flags.isEmpty ? "-" : flags.joined(separator: "+"))"
+        }.joined(separator: ",")
     }
 
     /// Destroys the display and waits for WindowServer to finish removing it.

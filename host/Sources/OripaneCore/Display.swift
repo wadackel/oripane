@@ -63,3 +63,48 @@ public enum VirtualDisplaySize {
 
     static func even(_ v: Double) -> Int { max(2, Int(v.rounded()) & ~1) }
 }
+
+/// What Match does with its virtual display once it is configured.
+public enum MatchTarget: Equatable {
+    /// The main display, a physical one, mirrors the virtual display.
+    case mirror(UInt32)
+    /// The virtual display is the main display already: the Mac has no other (its only monitor is
+    /// off), so it is the whole desktop in the phone's shape and is streamed as it is.
+    case headless
+    /// Mirroring cannot be set up; the reason goes in the log and the session streams Mirror.
+    case unavailable(String)
+
+    /// Decided at every setup from what CoreGraphics reports then, never on a hot-plug: a monitor
+    /// that comes or goes mid-session takes effect at the next `display` message. `mainMirrored`
+    /// comes first because the master of a mirror set is the main display, so a virtual display
+    /// something still mirrors is main too and must not count as headless.
+    public static func decide(main: UInt32, virtual: UInt32, mainIsOwned: Bool, mainMirrored: Bool, fakeHeadless: Bool = false) -> MatchTarget {
+        if fakeHeadless { return .headless }
+        if mainMirrored { return .unavailable("mirrored") }
+        if main == virtual { return .headless }
+        if mainIsOwned { return .unavailable("virtual") }
+        return .mirror(main)
+    }
+
+    /// The displays to unmirror when Match ends or changes: every online display that mirrors the
+    /// virtual one, whichever it was. A remembered id misses a monitor that vanished and came back,
+    /// which macOS mirrors again by itself, and names nothing once that monitor is offline.
+    public static func mirroring(_ virtual: UInt32, online: [(id: UInt32, mirrorOf: UInt32)]) -> [UInt32] {
+        online.filter { $0.id != virtual && $0.mirrorOf == virtual }.map(\.id)
+    }
+
+    /// The case alone, for a `key=value` log line.
+    public var name: String {
+        switch self {
+        case .mirror: return "mirror"
+        case .headless: return "headless"
+        case .unavailable: return "unavailable"
+        }
+    }
+
+    /// `ORIPANE_FAKE_HEADLESS=1` treats every Match as headless, so the path runs on a Mac whose
+    /// monitor is on: the virtual display then extends the desktop and the main display is left alone.
+    public static func fakeHeadless(environment: [String: String]) -> Bool {
+        environment["ORIPANE_FAKE_HEADLESS"] == "1"
+    }
+}
